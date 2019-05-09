@@ -2967,8 +2967,9 @@ public:
         depth_first_traverser&
         operator ++ () {
             if(stack_.empty()) return *this;
-            //at group -> decend into group
-            if(stack_.back().cur->is_group()) {
+            //at non-empty group -> decend into group
+            const auto& top = stack_.back();
+            if(top.cur->is_group() && !top.cur->as_group().empty()) {
                 stack_.emplace_back(stack_.back().cur->as_group());
             }
             else {
@@ -6200,6 +6201,12 @@ private:
         //does cur.pos already point to a member or to group itself?
         //needed for special treatment of outermost group
         const bool alreadyInside = &(cur.pos.parent()) == &group;
+
+        if(group.empty()) {
+            os << group.doc();
+            cur.pos.next_sibling();
+            return;
+        }
 
         auto lbl = joined_label(group, cur);
         if(!lbl.empty()) {
