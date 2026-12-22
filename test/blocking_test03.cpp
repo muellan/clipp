@@ -116,17 +116,19 @@ TEST_CASE("sequence of commands followed by non-positional parameters", "[blocki
     test({"a", "b", "c", "d", "12", "-e"},  active{1,1,1,1,1,0, 12});
     test({"a", "b", "c", "d", "12", "-f"},  active{1,1,1,1,0,1, 12});
 
-    test({"a", "b", "c", "d", "-e", "12"},  active{1,1,1,1,1,0, 12});
-    test({"a", "b", "c", "d", "-f", "12"},  active{1,1,1,1,0,1, 12});
+    //optional positional values can be left out,
+    //but if they are given, they must be at their position
+    test({"a", "b", "c", "d", "-e", "12"},  active{1,1,1,1,1,0, 0});
+    test({"a", "b", "c", "d", "-f", "12"},  active{1,1,1,1,0,1, 0});
 
     test({"a", "b", "c", "d", "-e", "-f"},  active{1,1,1,1,1,1, 0});
     test({"a", "b", "c", "d", "-f", "-e"},  active{1,1,1,1,1,1, 0});
 
     test({"a", "b", "c", "d", "12", "-e", "-f"},  active{1,1,1,1,1,1, 12});
-    test({"a", "b", "c", "d", "-e", "12", "-f"},  active{1,1,1,1,1,1, 12});
-    test({"a", "b", "c", "d", "-e", "-f", "12"},  active{1,1,1,1,1,1, 12});
+    test({"a", "b", "c", "d", "-e", "12", "-f"},  active{1,1,1,1,1,1, 0});
+    test({"a", "b", "c", "d", "-e", "-f", "12"},  active{1,1,1,1,1,1, 0});
 
     test({"a", "b", "c", "d", "12", "-f", "-e"},  active{1,1,1,1,1,1, 12});
-    test({"a", "b", "c", "d", "-f", "12", "-e"},  active{1,1,1,1,1,1, 12});
-    test({"a", "b", "c", "d", "-f", "-e", "12"},  active{1,1,1,1,1,1, 12});
+    test({"a", "b", "c", "d", "-f", "12", "-e"},  active{1,1,1,1,1,1, 0});
+    test({"a", "b", "c", "d", "-f", "-e", "12"},  active{1,1,1,1,1,1, 0});
 }

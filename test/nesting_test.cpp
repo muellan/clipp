@@ -37,7 +37,7 @@ public:
     }
 
     friend std::ostream& operator << (std::ostream& os, const active& res) {
-        for(auto b : res.b) os << b;
+        for(auto value : res.b) os << value;
         return os;
     }
 

@@ -168,12 +168,12 @@ TEST_CASE("sequence of optional parameters between options", "[blocking]")
     test({"d", "b"},           active{0,1,0,0,0,0});
     test({"e", "b"},           active{0,1,0,0,0,0});
     test({"c", "d", "b"},      active{0,1,0,0,0,0});
-    test({"b", "d", "c"},      active{0,1,1,0,0,0});
-    test({"b", "c", "e", "d"}, active{0,1,1,1,0,0});
-    test({"b", "d", "c", "e"}, active{0,1,1,0,0,0});
+    test({"b", "d", "c"},      active{0,1,0,1,0,0});
+    test({"b", "c", "e", "d"}, active{0,1,1,0,1,0});
+    test({"b", "d", "c", "e"}, active{0,1,0,1,1,0});
 
-    test({"b", "d"}, active{0,1,0,0,0,0});
-    test({"b", "e"}, active{0,1,0,0,0,0});
+    test({"b", "d"}, active{0,1,0,1,0,0});
+    test({"b", "e"}, active{0,1,0,0,1,0});
 
     test({"c", "d"}, active{});
     test({"c", "e"}, active{});

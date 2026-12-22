@@ -10,6 +10,7 @@
 
 #include <iostream>
 #include <vector>
+#include <cstdint>
 #include <cmath>
 
 #include <clipp.h>

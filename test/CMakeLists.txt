@@ -17,11 +17,58 @@ message(STATUS "clipp tests: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSI
 
 # all tests are contained in one executable
 # main.cpp contains the implementation of Catch2
-file(GLOB CLIPP_TEST_SOURCES CONFIGURE_DEPENDS
-  ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/*_test[0-9]*.cpp
+# new test files must be added here
+add_executable(clipp_tests
+  main.cpp
+  actions_test.cpp
+  alternative_commands_test.cpp
+  alternative_groups_test.cpp
+  alternative_options_test.cpp
+  alternative_required_test.cpp
+  blocking_test01.cpp
+  blocking_test02.cpp
+  blocking_test03.cpp
+  blocking_test04.cpp
+  blocking_test05.cpp
+  blocking_test06.cpp
+  blocking_test07.cpp
+  blocking_test08.cpp
+  blocking_test09.cpp
+  blocking_test10.cpp
+  documentation_test.cpp
+  empty_args_test.cpp
+  flag_affixes_test.cpp
+  flag_param_factories_test.cpp
+  joined_flags_test1.cpp
+  joined_flags_test2.cpp
+  joined_flags_test3.cpp
+  joined_flags_test4.cpp
+  joined_flags_test5.cpp
+  joined_flags_test6.cpp
+  joined_params_test1.cpp
+  joined_params_test2.cpp
+  joined_sequence_test.cpp
+  mixed_params_test.cpp
+  nesting_test.cpp
+  options_test.cpp
+  parsing_result_test.cpp
+  positional_values_test.cpp
+  prefix_free_test.cpp
+  prefix_test.cpp
+  regressions_test.cpp
+  repeatability_test.cpp
+  repeatable_alternatives_test.cpp
+  required_params_test1.cpp
+  required_params_test2.cpp
+  string_tools_test.cpp
+  target_actions_test.cpp
+  text_formatting_test.cpp
+  usage_lines_test.cpp
+  values_conversion_test.cpp
+  values_filter_test.cpp
+  values_sequencing_test.cpp
+  windows_macros_test.cpp
 )
-add_executable(clipp_tests main.cpp ${CLIPP_TEST_SOURCES})
 target_link_libraries(clipp_tests PRIVATE ${PROJECT_NAME}::${PROJECT_NAME})
 
 
@@ -32,12 +79,14 @@ if(MSVC)
     /utf-8      # some test files contain non-ASCII string literals
     /bigobj
     /permissive-
+    /wd4913     # overloaded comma operator is not used in standard library
+    /wd5311     # deprecated syntax of user-defined literals in Catch2
   )
 else()
   target_compile_options(clipp_tests PRIVATE
     -Wall -Wextra -Wpedantic
     -Wcast-align -Wcast-qual
-    -Wconversion -Wno-sign-conversion
+    -Wconversion
     -Wctor-dtor-privacy
     -Wdisabled-optimization
     -Wdouble-promotion

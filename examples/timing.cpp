@@ -30,7 +30,7 @@ int main(int argc, char* argv[])
         option("-n", "--repeat") & value("times", n) % "execute multiple times",
         option("-s", "--stop-on-error").set(errStop) % "stop on error",
         value("executable", exe)                     % "client program",
-        option("--") & values("args", args)          % "client arguments"
+        option("--") & !values("args", args)         % "client arguments"
     );
 
     if(!parse(argc, argv, cli)) {

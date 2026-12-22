@@ -3,7 +3,7 @@ clipp - command line interfaces for modern C++
 
 [![tests](https://github.com/muellan/clipp/actions/workflows/tests.yml/badge.svg)](https://github.com/muellan/clipp/actions/workflows/tests.yml)
 
-Easy to use, powerful and expressive command line argument handling for C++11/14/17 contained in a **single header file**. 
+Easy to use, powerful and expressive command line argument handling for C++11/14/17/20/23/26 contained in a **single header file**. 
 
 - options, options+value(s), positional values, positional commands, nested alternatives, decision trees, joinable flags, custom value filters, ...
 - documentation generation (usage lines, man pages); error handling 
@@ -192,7 +192,7 @@ string s; vector<string> vs;
 auto cli = (                             // matches  required  positional  repeatable
     command("push"),                     // exactly      yes       yes         no
     required("-f", "--file").set(f),     // exactly      yes       no          no
-    required("-a", "--all", "-A").set(a),  // exactly      no        no          no
+    option("-a", "--all", "-A").set(a),  // exactly      no        no          no
                                                   
     value("file", s),                    // any arg      yes       yes         no
     values("file", vs),                  // any arg      yes       yes         yes
@@ -210,7 +210,7 @@ The functions above are convenience factories:
 bool f = true; string s;
 auto v1 = values("file", s);
 // is equivalent to:
-auto v2 = parameter{match::nonempty}.label("file").blocking(true).repeatable(true).set(s);
+auto v2 = parameter{match::nonempty}.label("file").required(true).blocking(true).repeatable(true).set(s);
 
 auto r1 = required("-f", "--file").set(f);
 // is equivalent to:
@@ -219,7 +219,14 @@ auto r2 = parameter{"-f", "--file"}.required(true).set(f);
  - a required parameter has to match at least one command line argument 
  - a repeatable parameter can match any number of arguments
  - non-positional (=non-blocking) parameters can match arguments in any order
- - a positional (blocking) parameter defines a "stop point", i.e., until it matches all parameters following it are not allowed to match; once it matched, all parameters preceding it (wihtin the current group) will become unreachable 
+ - a positional (blocking) parameter has to appear at its specified position:
+   - if it is required, nothing after it can match until it has matched
+   - if it is optional, it can be left out, but if it is given, it must appear at its position,
+     i.e., it can no longer match once any parameter after it has matched
+   - once it matched, all parameters preceding it (within the current group) will become unreachable
+ - all value parameters are positional
+
+For example, `( command("a"), opt_value("n"), option("-e") )` matches `a`, `a 12`, `a -e` and `a 12 -e`, but not `a -e 12`.
 
 ##### [Flags + Values](#options-with-values)
 If you want parameters to be matched in sequence, you can tie them together using either ```operator &``` or the grouping function ```in_sequence```:
@@ -310,7 +317,7 @@ value(is_char, "c", c);      // one character  yes       yes         no
    auto cli1 = with_prefix("-", option("a"), option("b") & value("x",x), ... );
                              // =>     -a           -b     ^unaffected^
 
-   auto cli2 = with_prefix_short_long("-", "--", option("a", "all"), option("b"), ... );
+   auto cli2 = with_prefixes_short_long("-", "--", option("a", "all"), option("b"), ... );
                                                   // => -a  --all           -b
    ```
 
@@ -320,7 +327,7 @@ value(is_char, "c", c);      // one character  yes       yes         no
    auto cli1 = with_suffix("=", option("a") & value("x",x), ... );
                              // =>      a=    ^unaffected^
 
-   auto cli2 = with_suffix_short_long(":", ":=", option("a", "all"), option("b"), ... );
+   auto cli2 = with_suffixes_short_long(":", ":=", option("a", "all"), option("b"), ... );
                                                   // =>  a:   all:=          b:
    ```
 
@@ -776,7 +783,7 @@ cout << make_man_page(cli, "myprogram");
 You can of course also fill groups one-by-one:
 ```cpp
 group cli;
-cli.push_back(option("x").sets(x).doc("sets X"));
+cli.push_back(option("x").set(x).doc("sets X"));
 //...
 ```
 
@@ -1512,7 +1519,7 @@ string term, name;
 auto cli = (
     option("-n", "--repeat") & integer("times", n),
     option("-l", "--line")   & integers("#", lines),
-    option("-r", "--ratio)   & number("ratio", r),
+    option("-r", "--ratio")  & number("ratio", r),
     option("-f", "--find")   & word("term", term)
 );
 ```
@@ -1546,7 +1553,7 @@ value( match::length{1,5}, "str", s);
 
 //or using the parameter class directly
 auto p = parameter{ match::length{1,5} }
-         .positional(true).required(true)
+         .blocking(true).required(true)
          .label("str").set(s);
 ```
 There are a couple of predefined filters in ```namespace clipp::match```, but you can of course write your own ones (see [here](#custom-value-filters)).
@@ -1554,7 +1561,7 @@ There are a couple of predefined filters in ```namespace clipp::match```, but yo
 Here is another example that makes sure we don't catch any value starting with "-" as a filename:
 ```cpp
 auto cli = (  
-    option("-a")  
+    option("-a"),
     option("-f") & value(match::prefix_not("-"), "filename"),
     option("-b")  
 );
@@ -1573,12 +1580,12 @@ namespace match {
 
   //filters with settings and substring matching
   class numbers {
-      explicit numbers(char decimalPoint = '.', char digitSeparator = ',', char exponentSeparator = 'e');
+      explicit numbers(char decimalPoint = '.', char digitSeparator = ' ', char exponentSeparator = 'e');
       subrange operator () (const string& arg);
   };
 
   class integers {
-      explicit integers(char digitSeparator = ',');
+      explicit integers(char digitSeparator = ' ');
       subrange operator () (const string& arg);
   };
 
@@ -2064,14 +2071,14 @@ auto fmt = doc_formatting{}
     .surround_joinable("(", ")")               //surround group of joinable flags with these
     .surround_optional("[", "]")               //surround optional parameters with these
     .surround_repeat("", "...")                //surround repeatable parameters with these
-    .surround_value("<", ">")                  //surround values with these
+    .surround_labels("<", ">")                 //surround values with these
     .empty_label("")                           //used if parameter has no flags and no label
     .max_flags_per_param_in_usage(1)           //max. # of flags per parameter in usage
     .max_flags_per_param_in_doc(32)            //max. # of flags per parameter in detailed documentation
     .split_alternatives(true)                  //split usage into several lines for large alternatives
     .alternatives_min_split_size(3)            //min. # of parameters for separate usage line
     .merge_alternative_flags_with_common_prefix(false)  //-ab(cdxy|xy) instead of -abcdxy|-abxy
-    .merge_joinable_flags_with_common_prefix(true)     //-abc instead of -a -b -c
+    .merge_joinable_with_common_prefix(true)   //-abc instead of -a -b -c
     .ignore_newline_chars(false)               //ignore '\n' in docstrings
     ;
 

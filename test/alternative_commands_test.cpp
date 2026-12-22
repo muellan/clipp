@@ -4,114 +4,101 @@
  *
  * released under MIT license
  *
- * (c) 2017-2019 André Müller; foss@andremueller-online.de
+ * (c) 2017-2026 André Müller; foss@andremueller-online.de
  *
  *****************************************************************************/
 
 #include "testing.h"
+
+namespace {
 
 
 //-------------------------------------------------------------------
 struct active {
     active() = default;
     explicit
-    active(bool a_, bool b_, bool c_, bool d_, bool o_, 
-           bool block=false, bool confl=false)
+    active(bool a_, bool b_, bool c_, bool d_, bool o_,
+           bool block = false, bool confl = false)
     :
         a{a_}, b{b_}, c{c_}, d{d_}, o{o_}, blocked{block}, conflict{confl}
     {}
-
     bool a = false, b = false, c = false, d = false, o = false;
     bool blocked = false;
     bool conflict = false;
 
     friend bool operator == (const active& x, const active& y) noexcept {
         return (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
-                x.o == y.o &&
-                x.blocked == y.blocked && x.conflict == y.conflict);
+                x.o == y.o && x.blocked == y.blocked &&
+                x.conflict == y.conflict);
+    }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.o, x.blocked, x.conflict);
     }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
 
-    {
-        active m;
+    INFO("arguments: " << to_string(args));
 
-        auto cmdA = command("a").set(m.a);
-        auto cmdB = command("b").set(m.b);
-        auto cmdC = command("c").set(m.c);
-        auto cmdD = command("d").set(m.d);
-        auto cli = (cmdA | cmdB | ( (cmdC | cmdD), option("-o").set(m.o) ));
-        // auto cli = (cmdA | (cmdB, option("")) | ( (cmdC | cmdD), option("-o").set(m.o) ));
+    active m;
 
-        std::cout << "--------------------------------------\n";
-        debug::print(std::cout, cli);
-        auto res = parse(args, cli);
-        debug::print(std::cout, res);
+    auto cmdA = command("a").set(m.a);
+    auto cmdB = command("b").set(m.b);
+    auto cmdC = command("c").set(m.c);
+    auto cmdD = command("d").set(m.d);
+    auto cli = (cmdA | cmdB | ( (cmdC | cmdD), option("-o").set(m.o) ));
 
-        m.conflict = res.any_conflict();
-        m.blocked = res.any_blocked();
+    auto res = parse(args, cli);
+    m.conflict = res.any_conflict();
+    m.blocked = res.any_blocked();
 
-        if(!(m == matches)) {
-            throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                     " #1 in line " + std::to_string(lineNo)};
-        }
-    }
+    CHECK(m == matches);
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("alternative commands, some with an option", "[alternatives][commands]")
 {
-    try {
-
-        // detect command
-        test(__LINE__, {"a"}, active{1,0,0,0,0});
-        test(__LINE__, {"b"}, active{0,1,0,0,0});
-        test(__LINE__, {"c"}, active{0,0,1,0,0});
-        test(__LINE__, {"d"}, active{0,0,0,1,0});
-
-        // option should be working here:
-        test(__LINE__, {"c", "-o"}, active{0,0,1,0,1});
-        test(__LINE__, {"d", "-o"}, active{0,0,0,1,1});
- 
-        // option should NOT be working here:
-        {
-            test(__LINE__, {"a", "-o"}, active{1,0,0,0,0, 1,0});
-
-            // TODO BUG: "-o" flagged as conflict instead of just blocked
-            test(__LINE__, {"b", "-o"}, active{0,1,0,0,0, 1,1});
-        }
-
-        // conflicting commands
-        if(false) {
-            // TODO BUG: sometimes flagged as blocked instead of conflict
-            test(__LINE__, {"a","b"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"a","c"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"a","d"}, active{0,0,0,0,0, 0,1});
-
-            test(__LINE__, {"b","a"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"b","c"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"b","d"}, active{0,0,0,0,0, 0,1});
-
-            test(__LINE__, {"c","a"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"c","b"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"c","d"}, active{0,0,0,0,0, 0,1});
-            
-            test(__LINE__, {"d","a"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"d","b"}, active{0,0,0,0,0, 0,1});
-            test(__LINE__, {"d","c"}, active{0,0,0,0,0, 0,1});
-        }
-
+    SECTION("commands") {
+        test({"a"}, active{1,0,0,0,0});
+        test({"b"}, active{0,1,0,0,0});
+        test({"c"}, active{0,0,1,0,0});
+        test({"d"}, active{0,0,0,1,0});
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("option belongs to command") {
+        test({"c", "-o"}, active{0,0,1,0,1});
+        test({"d", "-o"}, active{0,0,0,1,1});
+    }
+
+    SECTION("option doesn't belong to command: blocked, but no conflict") {
+        test({"a", "-o"}, active{1,0,0,0,0, 1,0});
+        test({"b", "-o"}, active{0,1,0,0,0, 1,0});
+    }
+
+    SECTION("conflicting commands: conflict, but not blocked") {
+        test({"a", "b"}, active{0,0,0,0,0, 0,1});
+        test({"a", "c"}, active{0,0,0,0,0, 0,1});
+        test({"a", "d"}, active{0,0,0,0,0, 0,1});
+
+        test({"b", "a"}, active{0,0,0,0,0, 0,1});
+        test({"b", "c"}, active{0,0,0,0,0, 0,1});
+        test({"b", "d"}, active{0,0,0,0,0, 0,1});
+
+        test({"c", "a"}, active{0,0,0,0,0, 0,1});
+        test({"c", "b"}, active{0,0,0,0,0, 0,1});
+        test({"c", "d"}, active{0,0,0,0,0, 0,1});
+
+        test({"d", "a"}, active{0,0,0,0,0, 0,1});
+        test({"d", "b"}, active{0,0,0,0,0, 0,1});
+        test({"d", "c"}, active{0,0,0,0,0, 0,1});
     }
 }
