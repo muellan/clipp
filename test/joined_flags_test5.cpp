@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -20,12 +22,15 @@ struct active {
     friend bool operator == (const active& x, const active& y) noexcept {
         return (x.a == y.a && x.b == y.b);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -36,34 +41,32 @@ void test(int lineNo,
         option(">:b").set(m.b)
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("joinable flags with common prefix of several characters", "[joinable]")
 {
-    using std::string;
+    SECTION("valid arguments") {
+        test({""}, active{});
 
-    try {
-        test(__LINE__, {""}, active{});
-
-        test(__LINE__, {">:a"},       active{1,0});
-        test(__LINE__, {">:b"},       active{0,1});
-        test(__LINE__, {">:a",">:b"}, active{1,1});
-        test(__LINE__, {">:b",">:a"}, active{1,1});
-        test(__LINE__, {">:ab"},      active{1,1});
-        test(__LINE__, {">:ba"},      active{1,1});
-        //fail cases
-        test(__LINE__, {">:-ab"}, active{});
-        test(__LINE__, {"bca"},   active{});
-        test(__LINE__, {"-bca"},  active{});
-        test(__LINE__, {">:b-a"}, active{});
+        test({">:a"},       active{1,0});
+        test({">:b"},       active{0,1});
+        test({">:a",">:b"}, active{1,1});
+        test({">:b",">:a"}, active{1,1});
+        test({">:ab"},      active{1,1});
+        test({">:ba"},      active{1,1});
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("invalid arguments") {
+        test({">:-ab"}, active{});
+        test({"bca"},   active{});
+        test({"-bca"},  active{});
+        test({">:b-a"}, active{});
     }
 }

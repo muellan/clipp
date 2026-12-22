@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -27,7 +29,11 @@ struct active {
     friend bool operator == (const active& x, const active& y) noexcept {
         return (x.a == y.a && x.b == y.b && x.c == y.c &&
                 x.d == y.d && x.e == y.e && x.f == y.f &&
-                std::equal(begin(x.i), end(x.i), begin(y.i)));
+                x.i == y.i);
+    }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f, x.i);
     }
 };
 
@@ -45,12 +51,15 @@ struct repeats {
         return (x.a == y.a && x.b == y.b && x.c == y.c &&
                 x.d == y.d && x.e == y.e && x.f == y.f && x.i == y.i);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const repeats& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f, x.i);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches,
           const repeats& repeated)
 {
@@ -90,68 +99,78 @@ void test(int lineNo,
         )
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; r = repeats{}; },
-              [&]{ return m == matches && r == repeated; });
+              [&]{ CHECK(m == matches); CHECK(r == repeated); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("repeatable and non-repeatable parameters and groups", "[repeatable]")
 {
-    try {
-        test(__LINE__, {""}, active{}, repeats{});
+    SECTION("nothing repeated") {
+        test({""}, active{}, repeats{});
                                                             //     a b c d e f i           a b c d e f i
-        test(__LINE__, {"a"},                          active{1,0,0,0,0,0,{}}, repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"a", "a"},                     active{1,0,0,0,0,0,{}}, repeats{1,0,0,0,0,0,0});
-        test(__LINE__, {"a", "a", "a"},                active{1,0,0,0,0,0,{}}, repeats{2,0,0,0,0,0,0});
-        test(__LINE__, {"a", "a", "a", "a"},           active{1,0,0,0,0,0,{}}, repeats{3,0,0,0,0,0,0});
-        test(__LINE__, {"a", "a", "a", "a", "a" },     active{1,0,0,0,0,0,{}}, repeats{4,0,0,0,0,0,0});
-        test(__LINE__, {"a", "a", "e", "a", "a", "a"}, active{1,0,0,0,1,0,{}}, repeats{4,0,0,0,0,0,0});
-
-        test(__LINE__, {"b"},                     active{0,1,0,0,0,0,{}},  repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"b", "b", "2"},           active{0,1,0,0,0,0,{2}}, repeats{0,1,0,0,0,0,0});
-        test(__LINE__, {"b", "2", "b"},           active{0,1,0,0,0,0,{2}}, repeats{0,1,0,0,0,0,0});
-        test(__LINE__, {"b", "a", "b"},           active{1,1,0,0,0,0,{}},  repeats{0,1,0,0,0,0,0});
-        test(__LINE__, {"b", "b", "2", "3"},      active{0,1,0,0,0,0,{2}}, repeats{0,1,0,0,0,0,1});
-        test(__LINE__, {"b", "2", "b", "b", "3"}, active{0,1,0,0,0,0,{2}}, repeats{0,2,0,0,0,0,1});
-
-        test(__LINE__, {"c"},                active{0,0,1,0,0,0,{}},    repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"c", "c"},           active{0,0,1,0,0,0,{}},    repeats{0,0,1,0,0,0,0});
-        test(__LINE__, {"c", "2"},           active{0,0,1,0,0,0,{2}},   repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"c", "2", "3"},      active{0,0,1,0,0,0,{2,3}}, repeats{0,0,0,0,0,0,1});
-        test(__LINE__, {"c", "c", "2", "3"}, active{0,0,1,0,0,0,{2,3}}, repeats{0,0,1,0,0,0,1});
-        test(__LINE__, {"c", "2", "3", "c"}, active{0,0,1,0,0,0,{2,3}}, repeats{0,0,1,0,0,0,1});
-
-        test(__LINE__, {"d"},                active{0,0,0,1,0,0,{}},    repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"d", "d"},           active{0,0,0,1,0,0,{}},    repeats{0,0,0,1,0,0,0});
-        test(__LINE__, {"d", "2"},           active{0,0,0,1,0,0,{2}},   repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"d", "2", "d", "3"}, active{0,0,0,1,0,0,{2,3}}, repeats{0,0,0,1,0,0,1});
-        test(__LINE__, {"d", "2", "3"},      active{0,0,0,1,0,0,{2}},   repeats{0,0,0,0,0,0,0});
-
-        test(__LINE__, {"e"},                          active{0,0,0,0,1,0,{}}, repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"e", "a"},                     active{1,0,0,0,1,0,{}}, repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"e", "e"},                     active{0,0,0,0,1,0,{}}, repeats{0,0,0,0,1,0,0});
-        test(__LINE__, {"e", "e", "e"},                active{0,0,0,0,1,0,{}}, repeats{0,0,0,0,2,0,0});
-        test(__LINE__, {"e", "a", "e", "e"},           active{1,0,0,0,1,0,{}}, repeats{0,0,0,0,2,0,0});
-        test(__LINE__, {"e", "b", "e", "a", "e" },     active{1,1,0,0,1,0,{}}, repeats{0,0,0,0,2,0,0});
-        test(__LINE__, {"e", "a", "a", "e", "e", "a"}, active{1,0,0,0,1,0,{}}, repeats{2,0,0,0,2,0,0});
-
-        test(__LINE__, {"f"},                          active{0,0,0,0,0,1,{}},      repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"f", "2"},                     active{0,0,0,0,0,1,{2}},     repeats{0,0,0,0,0,0,0});
-        test(__LINE__, {"f", "2", "3"},                active{0,0,0,0,0,1,{2,3}},   repeats{0,0,0,0,0,0,1});
-        test(__LINE__, {"f", "2", "f", "3"},           active{0,0,0,0,0,1,{2,3}},   repeats{0,0,0,0,0,1,1});
-        test(__LINE__, {"f", "2", "3", "4"},           active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,0,2});
-        test(__LINE__, {"f", "2", "f", "3", "4"},      active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,1,2});
-        test(__LINE__, {"f", "2", "3", "f", "4"},      active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,1,2});
-        test(__LINE__, {"f", "2", "f", "3", "f", "4"}, active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,2,2});
-
-        test(__LINE__, {"f", "f"},                     active{0,0,0,0,0,1,{}},    repeats{0,0,0,0,0,1,0});
-        test(__LINE__, {"f", "2", "3", "f"},           active{0,0,0,0,0,1,{2,3}}, repeats{0,0,0,0,0,1,1});
-
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("repeatable option") {
+        test({"a"},                          active{1,0,0,0,0,0,{}}, repeats{0,0,0,0,0,0,0});
+        test({"a", "a"},                     active{1,0,0,0,0,0,{}}, repeats{1,0,0,0,0,0,0});
+        test({"a", "a", "a"},                active{1,0,0,0,0,0,{}}, repeats{2,0,0,0,0,0,0});
+        test({"a", "a", "a", "a"},           active{1,0,0,0,0,0,{}}, repeats{3,0,0,0,0,0,0});
+        test({"a", "a", "a", "a", "a" },     active{1,0,0,0,0,0,{}}, repeats{4,0,0,0,0,0,0});
+        test({"a", "a", "e", "a", "a", "a"}, active{1,0,0,0,1,0,{}}, repeats{4,0,0,0,0,0,0});
+    }
+
+    SECTION("repeatable option with one optional value") {
+        test({"b"},                     active{0,1,0,0,0,0,{}},  repeats{0,0,0,0,0,0,0});
+        test({"b", "b", "2"},           active{0,1,0,0,0,0,{2}}, repeats{0,1,0,0,0,0,0});
+        test({"b", "2", "b"},           active{0,1,0,0,0,0,{2}}, repeats{0,1,0,0,0,0,0});
+        test({"b", "a", "b"},           active{1,1,0,0,0,0,{}},  repeats{0,1,0,0,0,0,0});
+        test({"b", "b", "2", "3"},      active{0,1,0,0,0,0,{2}}, repeats{0,1,0,0,0,0,1});
+        test({"b", "2", "b", "b", "3"}, active{0,1,0,0,0,0,{2}}, repeats{0,2,0,0,0,0,1});
+    }
+
+    SECTION("option with repeatable value") {
+        test({"c"},                active{0,0,1,0,0,0,{}},    repeats{0,0,0,0,0,0,0});
+        test({"c", "c"},           active{0,0,1,0,0,0,{}},    repeats{0,0,1,0,0,0,0});
+        test({"c", "2"},           active{0,0,1,0,0,0,{2}},   repeats{0,0,0,0,0,0,0});
+        test({"c", "2", "3"},      active{0,0,1,0,0,0,{2,3}}, repeats{0,0,0,0,0,0,1});
+        test({"c", "c", "2", "3"}, active{0,0,1,0,0,0,{2,3}}, repeats{0,0,1,0,0,0,1});
+        test({"c", "2", "3", "c"}, active{0,0,1,0,0,0,{2,3}}, repeats{0,0,1,0,0,0,1});
+    }
+
+    SECTION("repeatable group of option and value") {
+        test({"d"},                active{0,0,0,1,0,0,{}},    repeats{0,0,0,0,0,0,0});
+        test({"d", "d"},           active{0,0,0,1,0,0,{}},    repeats{0,0,0,1,0,0,0});
+        test({"d", "2"},           active{0,0,0,1,0,0,{2}},   repeats{0,0,0,0,0,0,0});
+        test({"d", "2", "d", "3"}, active{0,0,0,1,0,0,{2,3}}, repeats{0,0,0,1,0,0,1});
+        test({"d", "2", "3"},      active{0,0,0,1,0,0,{2}},   repeats{0,0,0,0,0,0,0});
+    }
+
+    SECTION("non-repeatable option") {
+        test({"e"},                          active{0,0,0,0,1,0,{}}, repeats{0,0,0,0,0,0,0});
+        test({"e", "a"},                     active{1,0,0,0,1,0,{}}, repeats{0,0,0,0,0,0,0});
+        test({"e", "e"},                     active{0,0,0,0,1,0,{}}, repeats{0,0,0,0,1,0,0});
+        test({"e", "e", "e"},                active{0,0,0,0,1,0,{}}, repeats{0,0,0,0,2,0,0});
+        test({"e", "a", "e", "e"},           active{1,0,0,0,1,0,{}}, repeats{0,0,0,0,2,0,0});
+        test({"e", "b", "e", "a", "e" },     active{1,1,0,0,1,0,{}}, repeats{0,0,0,0,2,0,0});
+        test({"e", "a", "a", "e", "e", "a"}, active{1,0,0,0,1,0,{}}, repeats{2,0,0,0,2,0,0});
+    }
+
+    SECTION("repeatable group of option and repeatable value") {
+        test({"f"},                          active{0,0,0,0,0,1,{}},      repeats{0,0,0,0,0,0,0});
+        test({"f", "2"},                     active{0,0,0,0,0,1,{2}},     repeats{0,0,0,0,0,0,0});
+        test({"f", "2", "3"},                active{0,0,0,0,0,1,{2,3}},   repeats{0,0,0,0,0,0,1});
+        test({"f", "2", "f", "3"},           active{0,0,0,0,0,1,{2,3}},   repeats{0,0,0,0,0,1,1});
+        test({"f", "2", "3", "4"},           active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,0,2});
+        test({"f", "2", "f", "3", "4"},      active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,1,2});
+        test({"f", "2", "3", "f", "4"},      active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,1,2});
+        test({"f", "2", "f", "3", "f", "4"}, active{0,0,0,0,0,1,{2,3,4}}, repeats{0,0,0,0,0,2,2});
+
+        test({"f", "f"},                     active{0,0,0,0,0,1,{}},    repeats{0,0,0,0,0,1,0});
+        test({"f", "2", "3", "f"},           active{0,0,0,0,0,1,{2,3}}, repeats{0,0,0,0,0,1,1});
     }
 }

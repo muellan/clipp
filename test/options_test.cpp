@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -24,12 +26,15 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
                 x.e == y.e && x.f == y.f);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -43,53 +48,56 @@ void test(int lineNo,
         option("-e", "--eee").set(m.e),
         option("-f", "--eff").set(m.f) );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("options can be given in any order", "[options]")
 {
-    try {
-        test(__LINE__, {""}, active{});
-        //single option presence - primary flags
-        test(__LINE__, {"-a"}, active{1,0,0,0,0,0});
-        test(__LINE__, {"-b"}, active{0,1,0,0,0,0});
-        test(__LINE__, {"-c"}, active{0,0,1,0,0,0});
-        test(__LINE__, {"-d"}, active{0,0,0,1,0,0});
-        test(__LINE__, {"-e"}, active{0,0,0,0,1,0});
-        test(__LINE__, {"-f"}, active{0,0,0,0,0,1});
-
-        //single option presence - secondary flags
-        test(__LINE__, {"--aaa"}, active{1,0,0,0,0,0});
-        test(__LINE__, {"--bee"}, active{0,1,0,0,0,0});
-        test(__LINE__, {"--cee"}, active{0,0,1,0,0,0});
-        test(__LINE__, {"--dee"}, active{0,0,0,1,0,0});
-        test(__LINE__, {"--eee"}, active{0,0,0,0,1,0});
-        test(__LINE__, {"--eff"}, active{0,0,0,0,0,1});
-
-        //all (varying sequence)
-        test(__LINE__, {"-a", "-b", "-c", "-d", "-e", "-f"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"-c", "-d", "-a", "-f", "-e", "-b"}, active{1,1,1,1,1,1});
-
-        test(__LINE__, {"--aaa", "--bee", "--cee", "--dee", "--eee", "--eff"},
-                       active{1,1,1,1,1,1});
-
-        test(__LINE__, {"--eee", "--bee", "--eff", "--dee", "--aaa", "--cee"},
-                       active{1,1,1,1,1,1});
-
-        //several options
-        test(__LINE__, {"-b", "--aaa", "-f", "--dee"}, active{1,1,0,1,0,1});
-        test(__LINE__, {"-f", "-a", "-b", "--dee"}, active{1,1,0,1,0,1});
-
-        //option repeat is ignored
-        test(__LINE__, {"-b", "-a", "--bee", "--aaa"}, active{1,1,0,0,0,0});
-
+    SECTION("no options") {
+        test({""}, active{});
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("single option, first flag") {
+        test({"-a"}, active{1,0,0,0,0,0});
+        test({"-b"}, active{0,1,0,0,0,0});
+        test({"-c"}, active{0,0,1,0,0,0});
+        test({"-d"}, active{0,0,0,1,0,0});
+        test({"-e"}, active{0,0,0,0,1,0});
+        test({"-f"}, active{0,0,0,0,0,1});
+    }
+
+    SECTION("single option, second flag") {
+        test({"--aaa"}, active{1,0,0,0,0,0});
+        test({"--bee"}, active{0,1,0,0,0,0});
+        test({"--cee"}, active{0,0,1,0,0,0});
+        test({"--dee"}, active{0,0,0,1,0,0});
+        test({"--eee"}, active{0,0,0,0,1,0});
+        test({"--eff"}, active{0,0,0,0,0,1});
+    }
+
+    SECTION("all options in varying order") {
+        test({"-a", "-b", "-c", "-d", "-e", "-f"}, active{1,1,1,1,1,1});
+        test({"-c", "-d", "-a", "-f", "-e", "-b"}, active{1,1,1,1,1,1});
+
+        test({"--aaa", "--bee", "--cee", "--dee", "--eee", "--eff"},
+             active{1,1,1,1,1,1});
+
+        test({"--eee", "--bee", "--eff", "--dee", "--aaa", "--cee"},
+             active{1,1,1,1,1,1});
+    }
+
+    SECTION("several options") {
+        test({"-b", "--aaa", "-f", "--dee"}, active{1,1,0,1,0,1});
+        test({"-f", "-a", "-b", "--dee"}, active{1,1,0,1,0,1});
+    }
+
+    SECTION("repeated options are ignored") {
+        test({"-b", "-a", "--bee", "--aaa"}, active{1,1,0,0,0,0});
     }
 }

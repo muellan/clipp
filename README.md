@@ -1,7 +1,7 @@
 clipp - command line interfaces for modern C++
 ===========================================================
 
-[![Linux build status](https://travis-ci.org/muellan/clipp.svg?branch=master)](https://travis-ci.org/muellan/clipp) [![MSVC build status](https://ci.appveyor.com/api/projects/status/ci29ngpfks980i7g?svg=true)](https://ci.appveyor.com/project/muellan/clipp)
+[![tests](https://github.com/muellan/clipp/actions/workflows/tests.yml/badge.svg)](https://github.com/muellan/clipp/actions/workflows/tests.yml)
 
 Easy to use, powerful and expressive command line argument handling for C++11/14/17 contained in a **single header file**. 
 
@@ -2181,9 +2181,21 @@ I also wanted the ability to keep *everything* related to one option/command/val
   - requires a mostly C++11 conforming compiler
 
 ### Compilers, clipp compiles with
-  - g++ 5.3.0, g++ 5.4.1, g++ 6, g++ 7
-  - clang++ 3.8, clang++ 3.9, clang++ 4.0, clang++ 5.0
+  - g++ 5.3.0 - g++ 14
+  - clang++ 3.8 - clang++ 13.0
   - MSVC 14.11.25503 (compiler 19.11.25547)
+
+
+
+
+## Running the Tests
+The tests use [Catch2](https://github.com/catchorg/Catch2) (version 2.13.10), which is included in the folder `test/catch2`. They are built with CMake (version 3.10 or newer):
+```
+cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_CXX_STANDARD=17
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+You can also run the test executable `build/test/clipp_tests` directly and select tests by name or tag, e.g., `clipp_tests "[joinable]"`.
 
 
 
@@ -2191,16 +2203,6 @@ I also wanted the ability to keep *everything* related to one option/command/val
 ## Feedback
 I would be delighted to hear from anyone who uses *clipp* in their project(s). If you find bugs or design flaws or want to suggest improvements please open an issue or submit a pull request.
 
-
-
-
-## Development
-*clipp* is still very young, so I probably won't add new features any time soon and rather:
- - fix bugs 
- - improve test cases and coverage
- - add more code documentation 
- - clean up the code / make it more understandable
- - add the ability to use other string classes 
 
 
 [docopt]: http://docopt.org

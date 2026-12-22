@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -25,15 +27,18 @@ struct active {
 
     friend bool operator == (const active& x, const active& y) noexcept {
         return x.a == y.a && x.b == y.b &&
-               std::equal(begin(x.i), end(x.i), begin(y.i)) &&
-               std::equal(begin(x.j), end(x.j), begin(y.j));
+               x.i == y.i &&
+               x.j == y.j;
+    }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.i, x.j);
     }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -45,40 +50,34 @@ void test(int lineNo,
         ( option("b").set(m.b) & value("j",m.j) )
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("repeatable group of alternatives", "[repeatable][alternatives]")
 {
-    try {
+    test({""}, active{});
 
-        test(__LINE__, {""}, active{});
+    test({"a"}, active{1,0, {}, {} });
+    test({"b"}, active{0,1, {}, {} });
 
-        test(__LINE__, {"a"}, active{1,0, {}, {} });
-        test(__LINE__, {"b"}, active{0,1, {}, {} });
+    test({"a", "12"}, active{1,0, {12}, {} });
+    test({"b", "34"}, active{0,1, {}, {34} });
 
-        test(__LINE__, {"a", "12"}, active{1,0, {12}, {} });
-        test(__LINE__, {"b", "34"}, active{0,1, {}, {34} });
+    test({"a", "12", "b", "34"}, active{1,1, {12}, {34} });
 
-        test(__LINE__, {"a", "12", "b", "34"}, active{1,1, {12}, {34} });
+    test({"a", "12", "a", "34"}, active{1,0, {12,34}, {} });
 
-        test(__LINE__, {"a", "12", "a", "34"}, active{1,0, {12,34}, {} });
+    test({"b", "12", "b", "34"}, active{0,1, {}, {12,34} });
 
-        test(__LINE__, {"b", "12", "b", "34"}, active{0,1, {}, {12,34} });
+    test({"a", "1", "b", "2", "a", "3"}, active{1,1, {1,3}, {2} });
 
-        test(__LINE__, {"a", "1", "b", "2", "a", "3"}, active{1,1, {1,3}, {2} });
+    test({"a", "1", "b", "2", "b", "4", "a", "3"}, active{1,1, {1,3}, {2,4} });
 
-        test(__LINE__, {"a", "1", "b", "2", "b", "4", "a", "3"}, active{1,1, {1,3}, {2,4} });
-
-        test(__LINE__, {"a", "b", "2", "b", "a", "3"}, active{1,1, {3}, {2} });
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({"a", "b", "2", "b", "a", "3"}, active{1,1, {3}, {2} });
 }

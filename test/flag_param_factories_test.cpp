@@ -10,11 +10,25 @@
 
 #include "testing.h"
 
+namespace {
 
 //-------------------------------------------------------------------
-/** @brief test if parameter factory call expressions compile
- */
-void test_init_expressions_compile(int argc, char* argv[])
+template<class... Strings>
+void test_param_init(std::initializer_list<const char*> expected,
+                     Strings&&... init)
+{
+    using namespace clipp;
+
+    auto p = parameter{std::forward<Strings>(init)...};
+
+    CHECK(p.flags() == arg_list(begin(expected), end(expected)));
+}
+
+} // namespace
+
+
+//-------------------------------------------------------------------
+TEST_CASE("parameter factories accept all combinations of string types", "[flags]")
 {
     using namespace clipp;
 
@@ -51,106 +65,86 @@ void test_init_expressions_compile(int argc, char* argv[])
         command(a, b, c)
     );
 
-    parse(argc, argv, cli);
+    CHECK(cli.size() == 24);
+    CHECK(cli.all_flags().size() == 3 * 24);
 }
 
 
 //-------------------------------------------------------------------
-template<class... Strings>
-void test_param_init(int lineNo,
-                    std::initializer_list<const char*> expexted,
-                    Strings&&... init)
+TEST_CASE("parameter construction from flags", "[flags]")
 {
-    using namespace clipp;
-
-    auto p = parameter{std::forward<Strings>(init)...};
-
-    if( !std::equal(begin(p.flags()), end(p.flags()), begin(expexted)) ) {
-        throw std::runtime_error{"failed test " + std::string(__FILE__) +
-            " in line " + std::to_string(lineNo)};
-    }
-}
-
-
-
-//-------------------------------------------------------------------
-int main(int argc, char* argv[])
-{
-    test_init_expressions_compile(argc, argv);
-
     using clipp::arg_string;
     using clipp::arg_list;
 
-    try {
-        //one letter flags
-        test_param_init( __LINE__ , {"a"}, "a");
-        test_param_init( __LINE__ , {"a", "b"}, "a", "b");
-        test_param_init( __LINE__ , {"a", "b", "c"}, "a", "b", "c");
-        test_param_init( __LINE__ , {"a", "b", "c", "d"}, "a", "b", "c", "d");
-
-        //mixed string types
-        test_param_init( __LINE__ , {"a"}, arg_string("a"));
-        test_param_init( __LINE__ , {"a", "b"}, arg_string("a"), "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", arg_string("b"));
-        test_param_init( __LINE__ , {"a", "b", "c"}, "a", arg_string("b"), "c");
-
-        //lists
-        test_param_init( __LINE__ , {"a"}, arg_list{"a"});
-        test_param_init( __LINE__ , {"a", "b"}, arg_list{"a", "b"});
-        test_param_init( __LINE__ , {"a", "b", "c"}, arg_list{"a", "b", "c"});
-        test_param_init( __LINE__ , {"a", "b", "c", "d"}, arg_list{"a", "b", "c", "d"});
-
-        //mulit-letter flags
-        test_param_init( __LINE__ , {"-a"}, "-a");
-        test_param_init( __LINE__ , {"-a", "-b"}, "-a", "-b");
-        test_param_init( __LINE__ , {"-a", "-b", "-c"}, "-a", "-b", "-c");
-        test_param_init( __LINE__ , {"-a", "-b", "-c", "-d"}, "-a", "-b", "-c", "-d");
-
-        test_param_init( __LINE__ , {"a", "-b"}, "a", "-b");
-        test_param_init( __LINE__ , {"a", "-b", "c"}, "a", "-b", "c");
-        test_param_init( __LINE__ , {"a", "-b", "c", "d"}, "a", "-b", "c", "d");
-
-        test_param_init( __LINE__ , {"--aa"}, "--aa");
-        test_param_init( __LINE__ , {"--aa", "--bb-ee"}, "--aa", "--bb-ee");
-        test_param_init( __LINE__ , {"--aa", "--bb-ee", "cee"}, "--aa", "--bb-ee", "cee");
-
-        //empty flags are not allowed
-        test_param_init( __LINE__ , {}, "");
-        test_param_init( __LINE__ , {"a"}, "a", "");
-        test_param_init( __LINE__ , {"a"}, "", "a");
-        test_param_init( __LINE__ , {"a"}, "", "a", "");
-
-        test_param_init( __LINE__ , {"a", "b"}, "", "a", "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", "", "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", "b", "");
-
-        test_param_init( __LINE__ , {"a", "b", "c"}, "", "a", "b", "c");
-        test_param_init( __LINE__ , {"a", "b", "c"}, "a", "", "b", "c");
-        test_param_init( __LINE__ , {"a", "b", "c"}, "a", "b", "", "c");
-        test_param_init( __LINE__ , {"a", "b", "c"}, "a", "b", "c", "");
-
-        //flags with spaces are not allowed
-        test_param_init( __LINE__ , {"a", "b"}, " ", "a", "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", " ", "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", "b", " ");
-
-        test_param_init( __LINE__ , {"a", "b"}, "  ", "a", "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", "  ", "b");
-        test_param_init( __LINE__ , {"a", "b"}, "a", "b", "  ");
-
-        test_param_init( __LINE__ , {"-a"}, "- a" );
-        test_param_init( __LINE__ , {"-a", "-b"}, "-a", "- b");
-        test_param_init( __LINE__ , {"-a", "-b", "-c"}, "-a", "- b", "-c");
-        test_param_init( __LINE__ , {"-a", "-b", "-c", "-d"}, "-a", "-b", "- c", "-d");
-
-        test_param_init( __LINE__ , {"-a"}, " -  a" );
-        test_param_init( __LINE__ , {"-a", "-b"}, "- a ", "   -   b");
-        test_param_init( __LINE__ , {"-a", "-b", "-c"}, "-a", "-   b", " -   c");
-        test_param_init( __LINE__ , {"-a", "-b", "-c", "-d"}, "-  a    ", "-    b", "  - c", "-d");
-
+    SECTION("one letter flags") {
+        test_param_init({"a"}, "a");
+        test_param_init({"a", "b"}, "a", "b");
+        test_param_init({"a", "b", "c"}, "a", "b", "c");
+        test_param_init({"a", "b", "c", "d"}, "a", "b", "c", "d");
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("mixed string types") {
+        test_param_init({"a"}, arg_string("a"));
+        test_param_init({"a", "b"}, arg_string("a"), "b");
+        test_param_init({"a", "b"}, "a", arg_string("b"));
+        test_param_init({"a", "b", "c"}, "a", arg_string("b"), "c");
+    }
+
+    SECTION("lists of flags") {
+        test_param_init({"a"}, arg_list{"a"});
+        test_param_init({"a", "b"}, arg_list{"a", "b"});
+        test_param_init({"a", "b", "c"}, arg_list{"a", "b", "c"});
+        test_param_init({"a", "b", "c", "d"}, arg_list{"a", "b", "c", "d"});
+    }
+
+    SECTION("multi-letter flags") {
+        test_param_init({"-a"}, "-a");
+        test_param_init({"-a", "-b"}, "-a", "-b");
+        test_param_init({"-a", "-b", "-c"}, "-a", "-b", "-c");
+        test_param_init({"-a", "-b", "-c", "-d"}, "-a", "-b", "-c", "-d");
+
+        test_param_init({"a", "-b"}, "a", "-b");
+        test_param_init({"a", "-b", "c"}, "a", "-b", "c");
+        test_param_init({"a", "-b", "c", "d"}, "a", "-b", "c", "d");
+
+        test_param_init({"--aa"}, "--aa");
+        test_param_init({"--aa", "--bb-ee"}, "--aa", "--bb-ee");
+        test_param_init({"--aa", "--bb-ee", "cee"}, "--aa", "--bb-ee", "cee");
+    }
+
+    SECTION("empty flags are removed") {
+        test_param_init({}, "");
+        test_param_init({"a"}, "a", "");
+        test_param_init({"a"}, "", "a");
+        test_param_init({"a"}, "", "a", "");
+
+        test_param_init({"a", "b"}, "", "a", "b");
+        test_param_init({"a", "b"}, "a", "", "b");
+        test_param_init({"a", "b"}, "a", "b", "");
+
+        test_param_init({"a", "b", "c"}, "", "a", "b", "c");
+        test_param_init({"a", "b", "c"}, "a", "", "b", "c");
+        test_param_init({"a", "b", "c"}, "a", "b", "", "c");
+        test_param_init({"a", "b", "c"}, "a", "b", "c", "");
+    }
+
+    SECTION("spaces in flags are removed") {
+        test_param_init({"a", "b"}, " ", "a", "b");
+        test_param_init({"a", "b"}, "a", " ", "b");
+        test_param_init({"a", "b"}, "a", "b", " ");
+
+        test_param_init({"a", "b"}, "  ", "a", "b");
+        test_param_init({"a", "b"}, "a", "  ", "b");
+        test_param_init({"a", "b"}, "a", "b", "  ");
+
+        test_param_init({"-a"}, "- a");
+        test_param_init({"-a", "-b"}, "-a", "- b");
+        test_param_init({"-a", "-b", "-c"}, "-a", "- b", "-c");
+        test_param_init({"-a", "-b", "-c", "-d"}, "-a", "-b", "- c", "-d");
+
+        test_param_init({"-a"}, " -  a");
+        test_param_init({"-a", "-b"}, "- a ", "   -   b");
+        test_param_init({"-a", "-b", "-c"}, "-a", "-   b", " -   c");
+        test_param_init({"-a", "-b", "-c", "-d"}, "-  a    ", "-    b", "  - c", "-d");
     }
 }

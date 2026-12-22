@@ -1,7 +1,7 @@
 /*****************************************************************************
  *  ___  _    _   ___ ___
  * |  _|| |  | | | _ \ _ \   CLIPP - command line interfaces for modern C++
- * | |_ | |_ | | |  _/  _/   version 1.2.3
+ * | |_ | |_ | | |  _/  _/   version 1.3.0
  * |___||___||_| |_| |_|     https://github.com/muellan/clipp
  *
  * Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -2967,9 +2967,8 @@ public:
         depth_first_traverser&
         operator ++ () {
             if(stack_.empty()) return *this;
-            //at non-empty group -> decend into group
-            const auto& top = stack_.back();
-            if(top.cur->is_group() && !top.cur->as_group().empty()) {
+            //at group -> decend into group
+            if(stack_.back().cur->is_group()) {
                 stack_.emplace_back(stack_.back().cur->as_group());
             }
             else {
@@ -6201,12 +6200,6 @@ private:
         //does cur.pos already point to a member or to group itself?
         //needed for special treatment of outermost group
         const bool alreadyInside = &(cur.pos.parent()) == &group;
-
-        if(group.empty()) {
-            os << group.doc();
-            cur.pos.next_sibling();
-            return;
-        }
 
         auto lbl = joined_label(group, cur);
         if(!lbl.empty()) {

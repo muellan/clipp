@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -24,13 +26,17 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c &&
                 x.d == y.d && x.e == y.e && x.f == y.f );
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
-          const active& matches, const active& missing)
+void test(std::initializer_list<const char*> args,
+          const active& matches,
+          const active& missing)
 {
     using namespace clipp;
 
@@ -50,40 +56,36 @@ void test(int lineNo,
         required("f").set(v.f).if_missing(set(m.f))
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; v = active{}; },
-              [&]{ return v == matches && m == missing; });
+              [&]{ CHECK(v == matches); CHECK(m == missing); });
 
 }
 
+} // namespace
+
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("missing parameters in groups of alternatives", "[alternatives][error]")
 {
-    try {
-        test(__LINE__, {""}, active{0,0,0,0,0,0}, active{0,0,0,1,1,1});
+    test({""}, active{0,0,0,0,0,0}, active{0,0,0,1,1,1});
 
-        test(__LINE__, {"a"}, active{1,0,0,0,0,0}, active{0,0,0,1,1,1});
-        test(__LINE__, {"b"}, active{0,1,0,0,0,0}, active{0,0,0,1,1,1});
-        test(__LINE__, {"c"}, active{0,0,1,0,0,0}, active{0,0,0,1,1,1});
-        test(__LINE__, {"d"}, active{0,0,0,1,0,0}, active{0,0,0,0,0,1});
-        test(__LINE__, {"e"}, active{0,0,0,0,1,0}, active{0,0,0,0,0,1});
-        test(__LINE__, {"f"}, active{0,0,0,0,0,1}, active{0,0,0,1,1,0});
+    test({"a"}, active{1,0,0,0,0,0}, active{0,0,0,1,1,1});
+    test({"b"}, active{0,1,0,0,0,0}, active{0,0,0,1,1,1});
+    test({"c"}, active{0,0,1,0,0,0}, active{0,0,0,1,1,1});
+    test({"d"}, active{0,0,0,1,0,0}, active{0,0,0,0,0,1});
+    test({"e"}, active{0,0,0,0,1,0}, active{0,0,0,0,0,1});
+    test({"f"}, active{0,0,0,0,0,1}, active{0,0,0,1,1,0});
 
-        test(__LINE__, {"d", "f"}, active{0,0,0,1,0,1}, active{0,0,0,0,0,0});
-        test(__LINE__, {"e", "f"}, active{0,0,0,0,1,1}, active{0,0,0,0,0,0});
+    test({"d", "f"}, active{0,0,0,1,0,1}, active{0,0,0,0,0,0});
+    test({"e", "f"}, active{0,0,0,0,1,1}, active{0,0,0,0,0,0});
 
-        test(__LINE__, {"b", "f"}, active{0,1,0,0,0,1}, active{0,0,0,1,1,0});
-        test(__LINE__, {"c", "f"}, active{0,0,1,0,0,1}, active{0,0,0,1,1,0});
+    test({"b", "f"}, active{0,1,0,0,0,1}, active{0,0,0,1,1,0});
+    test({"c", "f"}, active{0,0,1,0,0,1}, active{0,0,0,1,1,0});
 
-        test(__LINE__, {"b", "d", "f"}, active{0,1,0,1,0,1}, active{0,0,0,0,0,0});
-        test(__LINE__, {"c", "d", "f"}, active{0,0,1,1,0,1}, active{0,0,0,0,0,0});
+    test({"b", "d", "f"}, active{0,1,0,1,0,1}, active{0,0,0,0,0,0});
+    test({"c", "d", "f"}, active{0,0,1,1,0,1}, active{0,0,0,0,0,0});
 
-        test(__LINE__, {"b", "e", "f"}, active{0,1,0,0,1,1}, active{0,0,0,0,0,0});
-        test(__LINE__, {"c", "e", "f"}, active{0,0,1,0,1,1}, active{0,0,0,0,0,0});
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({"b", "e", "f"}, active{0,1,0,0,1,1}, active{0,0,0,0,0,0});
+    test({"c", "e", "f"}, active{0,0,1,0,1,1}, active{0,0,0,0,0,0});
 }

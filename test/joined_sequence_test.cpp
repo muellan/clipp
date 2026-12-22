@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -29,12 +31,15 @@ struct active {
                 x.a == y.a && x.b == y.b && x.c == y.c &&
                 x.s == y.s);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.i, x.a, x.b, x.c, x.s);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -55,78 +60,73 @@ void test(int lineNo,
         option("-o").set(m.i,9) & value("str", m.s)
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("flags joined with their values", "[joinable][values]")
 {
-    try {
+    SECTION("separate arguments") {
+        test({""}, active{});
 
-        test(__LINE__, {""}, active{});
+        test({"-i"               }, active{1, ' ', ' ', ' '});
+        test({"-i", "x"          }, active{1, 'x', ' ', ' '});
+        test({"-i", "x", "y"     }, active{1, 'x', ' ', ' '});
+        test({"-i", "x", "y", "z"}, active{1, 'x', ' ', ' '});
 
-        test(__LINE__, {"-i"               }, active{1, ' ', ' ', ' '});
-        test(__LINE__, {"-i", "x"          }, active{1, 'x', ' ', ' '});
-        test(__LINE__, {"-i", "x", "y"     }, active{1, 'x', ' ', ' '});
-        test(__LINE__, {"-i", "x", "y", "z"}, active{1, 'x', ' ', ' '});
+        test({"-j"               }, active{2, ' ', ' ', ' '});
+        test({"-j", "x"          }, active{2, 'x', ' ', ' '});
+        test({"-j", "x", "y"     }, active{2, 'x', 'y', ' '});
+        test({"-j", "x", "y", "z"}, active{2, 'x', 'y', ' '});
 
-        test(__LINE__, {"-j"               }, active{2, ' ', ' ', ' '});
-        test(__LINE__, {"-j", "x"          }, active{2, 'x', ' ', ' '});
-        test(__LINE__, {"-j", "x", "y"     }, active{2, 'x', 'y', ' '});
-        test(__LINE__, {"-j", "x", "y", "z"}, active{2, 'x', 'y', ' '});
+        test({"-k"               }, active{3, ' ', ' ', ' '});
+        test({"-k", "x"          }, active{3, 'x', ' ', ' '});
+        test({"-k", "x", "y"     }, active{3, 'x', 'y', ' '});
+        test({"-k", "x", "y", "z"}, active{3, 'x', 'y', 'z'});
 
-        test(__LINE__, {"-k"               }, active{3, ' ', ' ', ' '});
-        test(__LINE__, {"-k", "x"          }, active{3, 'x', ' ', ' '});
-        test(__LINE__, {"-k", "x", "y"     }, active{3, 'x', 'y', ' '});
-        test(__LINE__, {"-k", "x", "y", "z"}, active{3, 'x', 'y', 'z'});
+        test({"-m"               }, active{4, ""});
+        test({"-m", "x"          }, active{4, "x"});
+        test({"-m", "x", "y"     }, active{4, "xy"});
+        test({"-m", "x", "y", "z"}, active{4, "xyz"});
 
-        test(__LINE__, {"-m"               }, active{4, ""});
-        test(__LINE__, {"-m", "x"          }, active{4, "x"});
-        test(__LINE__, {"-m", "x", "y"     }, active{4, "xy"});
-        test(__LINE__, {"-m", "x", "y", "z"}, active{4, "xyz"});
-
-        test(__LINE__, {"-o"               }, active{9, ""});
-        test(__LINE__, {"-o", "x"          }, active{9, "x"});
-        test(__LINE__, {"-o", "x", "y"     }, active{9, "x"});
-        test(__LINE__, {"-o", "x", "y", "z"}, active{9, "x"});
-
-
-        //joined sequence
-        test(__LINE__, {"-i"   }, active{1, ' ', ' ', ' '});
-        test(__LINE__, {"-ix"  }, active{1, 'x', ' ', ' '});
-        test(__LINE__, {"-ixy" }, active{0, ' ', ' ', ' '});
-        test(__LINE__, {"-ixyz"}, active{0, ' ', ' ', ' '});
-
-        test(__LINE__, {"-j"   }, active{2, ' ', ' ', ' '});
-        test(__LINE__, {"-jx"  }, active{2, 'x', ' ', ' '});
-        test(__LINE__, {"-jxy" }, active{2, 'x', 'y', ' '});
-        test(__LINE__, {"-jxyz"}, active{0, ' ', ' ', ' '});
-
-        test(__LINE__, {"-k"    }, active{3, ' ', ' ', ' '});
-        test(__LINE__, {"-kx"   }, active{3, 'x', ' ', ' '});
-        test(__LINE__, {"-kxy"  }, active{3, 'x', 'y', ' '});
-        test(__LINE__, {"-kxyz" }, active{3, 'x', 'y', 'z'});
-        test(__LINE__, {"-kxyza"}, active{0, ' ', ' ', ' '});
-
-        test(__LINE__, {"-m"    }, active{4, ""});
-        test(__LINE__, {"-mx"   }, active{4, "x"});
-        test(__LINE__, {"-mxy"  }, active{4, "xy"});
-        test(__LINE__, {"-mxyz" }, active{4, "xyz"});
-        test(__LINE__, {"-mxyza"}, active{4, "xyza"});
-
-        test(__LINE__, {"-o"    }, active{9, ""});
-        test(__LINE__, {"-ox"   }, active{9, "x"});
-        test(__LINE__, {"-oxy"  }, active{9, "xy"});
-        test(__LINE__, {"-oxyz" }, active{9, "xyz"});
-        test(__LINE__, {"-oxyza"}, active{9, "xyza"});
-
-
+        test({"-o"               }, active{9, ""});
+        test({"-o", "x"          }, active{9, "x"});
+        test({"-o", "x", "y"     }, active{9, "x"});
+        test({"-o", "x", "y", "z"}, active{9, "x"});
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("flag and values in one argument") {
+        test({"-i"   }, active{1, ' ', ' ', ' '});
+        test({"-ix"  }, active{1, 'x', ' ', ' '});
+        test({"-ixy" }, active{0, ' ', ' ', ' '});
+        test({"-ixyz"}, active{0, ' ', ' ', ' '});
+
+        test({"-j"   }, active{2, ' ', ' ', ' '});
+        test({"-jx"  }, active{2, 'x', ' ', ' '});
+        test({"-jxy" }, active{2, 'x', 'y', ' '});
+        test({"-jxyz"}, active{0, ' ', ' ', ' '});
+
+        test({"-k"    }, active{3, ' ', ' ', ' '});
+        test({"-kx"   }, active{3, 'x', ' ', ' '});
+        test({"-kxy"  }, active{3, 'x', 'y', ' '});
+        test({"-kxyz" }, active{3, 'x', 'y', 'z'});
+        test({"-kxyza"}, active{0, ' ', ' ', ' '});
+
+        test({"-m"    }, active{4, ""});
+        test({"-mx"   }, active{4, "x"});
+        test({"-mxy"  }, active{4, "xy"});
+        test({"-mxyz" }, active{4, "xyz"});
+        test({"-mxyza"}, active{4, "xyza"});
+
+        test({"-o"    }, active{9, ""});
+        test({"-ox"   }, active{9, "x"});
+        test({"-oxy"  }, active{9, "xy"});
+        test({"-oxyz" }, active{9, "xyz"});
+        test({"-oxyza"}, active{9, "xyza"});
     }
 }

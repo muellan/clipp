@@ -11,6 +11,8 @@
 #include "testing.h"
 #include <cmath>
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -22,17 +24,21 @@ struct active {
     std::vector<double> xs;
 
     friend bool operator == (const active& a, const active& b) noexcept {
-        return std::equal(begin(a.xs), end(a.xs), begin(b.xs),
+        return a.xs.size() == b.xs.size() &&
+               std::equal(begin(a.xs), end(a.xs), begin(b.xs),
             [](double x, double y) {
                 return std::abs(x - y) < 1e-5;
             });
+    }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.xs);
     }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -42,95 +48,90 @@ void test(int lineNo,
                    option(",") , opt_number("number", m.xs)
                ) );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("joinable and repeatable group of separators and numbers", "[joinable][repeatable][values]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    test({""}, active{});
 
-        test(__LINE__, {"1"          }, active{1});
-        test(__LINE__, {"1", "2"     }, active{1,2});
-        test(__LINE__, {"1", "2", "3"}, active{1,2,3});
-        test(__LINE__, {"1.1"              }, active{1.1});
-        test(__LINE__, {"1.1", "2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1", "2.2", "3.3"}, active{1.1,2.2,3.3});
+    test({"1"          }, active{1});
+    test({"1", "2"     }, active{1,2});
+    test({"1", "2", "3"}, active{1,2,3});
+    test({"1.1"              }, active{1.1});
+    test({"1.1", "2.2"       }, active{1.1,2.2});
+    test({"1.1", "2.2", "3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1"          }, active{1});
-        test(__LINE__, {"1", ",", "2"     }, active{1,2});
-        test(__LINE__, {"1", ",", "2", ",", "3"}, active{1,2,3});
-        test(__LINE__, {"1.1"              }, active{1.1});
-        test(__LINE__, {"1.1", ",", "2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1", ",", "2.2", ",", "3.3"}, active{1.1,2.2,3.3});
+    test({"1"          }, active{1});
+    test({"1", ",", "2"     }, active{1,2});
+    test({"1", ",", "2", ",", "3"}, active{1,2,3});
+    test({"1.1"              }, active{1.1});
+    test({"1.1", ",", "2.2"       }, active{1.1,2.2});
+    test({"1.1", ",", "2.2", ",", "3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1,"          }, active{1});
-        test(__LINE__, {"1,", "2"     }, active{1,2});
-        test(__LINE__, {"1,", "2", "3"}, active{1,2,3});
-        test(__LINE__, {"1.1,"              }, active{1.1});
-        test(__LINE__, {"1.1,", "2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1,", "2.2", "3.3"}, active{1.1,2.2,3.3});
+    test({"1,"          }, active{1});
+    test({"1,", "2"     }, active{1,2});
+    test({"1,", "2", "3"}, active{1,2,3});
+    test({"1.1,"              }, active{1.1});
+    test({"1.1,", "2.2"       }, active{1.1,2.2});
+    test({"1.1,", "2.2", "3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1,"          }, active{1});
-        test(__LINE__, {"1,", "2,"     }, active{1,2});
-        test(__LINE__, {"1,", "2,", "3"}, active{1,2,3});
-        test(__LINE__, {"1.1,"              }, active{1.1});
-        test(__LINE__, {"1.1,", "2.2,"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1,", "2.2,", "3.3"}, active{1.1,2.2,3.3});
+    test({"1,"          }, active{1});
+    test({"1,", "2,"     }, active{1,2});
+    test({"1,", "2,", "3"}, active{1,2,3});
+    test({"1.1,"              }, active{1.1});
+    test({"1.1,", "2.2,"       }, active{1.1,2.2});
+    test({"1.1,", "2.2,", "3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1,"          }, active{1});
-        test(__LINE__, {"1,", "2,"     }, active{1,2});
-        test(__LINE__, {"1,", "2,", "3,"}, active{1,2,3});
-        test(__LINE__, {"1.1,"              }, active{1.1});
-        test(__LINE__, {"1.1,", "2.2,"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1,", "2.2,", "3.3,"}, active{1.1,2.2,3.3});
+    test({"1,"          }, active{1});
+    test({"1,", "2,"     }, active{1,2});
+    test({"1,", "2,", "3,"}, active{1,2,3});
+    test({"1.1,"              }, active{1.1});
+    test({"1.1,", "2.2,"       }, active{1.1,2.2});
+    test({"1.1,", "2.2,", "3.3,"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1"          }, active{1});
-        test(__LINE__, {"1", ",2"     }, active{1,2});
-        test(__LINE__, {"1", ",2", "3"}, active{1,2,3});
-        test(__LINE__, {"1.1"              }, active{1.1});
-        test(__LINE__, {"1.1", ",2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1", ",2.2", "3.3"}, active{1.1,2.2,3.3});
+    test({"1"          }, active{1});
+    test({"1", ",2"     }, active{1,2});
+    test({"1", ",2", "3"}, active{1,2,3});
+    test({"1.1"              }, active{1.1});
+    test({"1.1", ",2.2"       }, active{1.1,2.2});
+    test({"1.1", ",2.2", "3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1"          }, active{1});
-        test(__LINE__, {"1", ",2"     }, active{1,2});
-        test(__LINE__, {"1", ",2", ",3"}, active{1,2,3});
-        test(__LINE__, {"1.1"              }, active{1.1});
-        test(__LINE__, {"1.1", ",2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1", ",2.2", ",3.3"}, active{1.1,2.2,3.3});
+    test({"1"          }, active{1});
+    test({"1", ",2"     }, active{1,2});
+    test({"1", ",2", ",3"}, active{1,2,3});
+    test({"1.1"              }, active{1.1});
+    test({"1.1", ",2.2"       }, active{1.1,2.2});
+    test({"1.1", ",2.2", ",3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1"          }, active{1});
-        test(__LINE__, {"1,2", "3"}, active{1,2,3});
-        test(__LINE__, {"1.1,2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1", "2.2", "3.3"}, active{1.1,2.2,3.3});
+    test({"1"          }, active{1});
+    test({"1,2", "3"}, active{1,2,3});
+    test({"1.1,2.2"       }, active{1.1,2.2});
+    test({"1.1", "2.2", "3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1", "2,3"}, active{1,2,3});
+    test({"1", "2,3"}, active{1,2,3});
 
-        test(__LINE__, {"1.1"              }, active{1.1});
-        test(__LINE__, {"1.1", "2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1", "2.2,3.3"}, active{1.1,2.2,3.3});
+    test({"1.1"              }, active{1.1});
+    test({"1.1", "2.2"       }, active{1.1,2.2});
+    test({"1.1", "2.2,3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1"          }, active{1});
-        test(__LINE__, {"1,2"     }, active{1,2});
-        test(__LINE__, {"1,2,3"}, active{1,2,3});
-        test(__LINE__, {"1.1"              }, active{1.1});
-        test(__LINE__, {"1.1,2.2"       }, active{1.1,2.2});
-        test(__LINE__, {"1.1,2.2,3.3"}, active{1.1,2.2,3.3});
+    test({"1"          }, active{1});
+    test({"1,2"     }, active{1,2});
+    test({"1,2,3"}, active{1,2,3});
+    test({"1.1"              }, active{1.1});
+    test({"1.1,2.2"       }, active{1.1,2.2});
+    test({"1.1,2.2,3.3"}, active{1.1,2.2,3.3});
 
-        test(__LINE__, {"1", "2,3", "4", ",", "5", "6,7,8"}, active{1,2,3,4,5,6,7,8});
-        test(__LINE__, {"1", "2.2,3", "4.4", ",", "5.5", "6,7,8"}, active{1,2.2,3,4.4,5.5,6,7,8});
+    test({"1", "2,3", "4", ",", "5", "6,7,8"}, active{1,2,3,4,5,6,7,8});
+    test({"1", "2.2,3", "4.4", ",", "5.5", "6,7,8"}, active{1,2.2,3,4.4,5.5,6,7,8});
 
-        test(__LINE__, {","}, active{});
-        test(__LINE__, {"1", ","}, active{1});
-        test(__LINE__, {"1", ",", "2", ","}, active{1,2});
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({","}, active{});
+    test({"1", ","}, active{1});
+    test({"1", ",", "2", ","}, active{1,2});
 }

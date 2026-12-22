@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -25,12 +27,15 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
                 x.e == y.e && x.f == y.f && x.i == y.i);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f, x.i);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -49,82 +54,77 @@ void test(int lineNo,
         option("-f").set(m.f)
     );
 
-    run_test({ __FILE__, lineNo }, args, cli, [&]{ return m == matches; });
+    run_test(args, cli, [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("commands separate scopes of non-positional options", "[blocking]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    test({""}, active{});
 
-        test(__LINE__, {"-a"}, active{1,0,0,0,0,0, 0});
+    test({"-a"}, active{1,0,0,0,0,0, 0});
 
-        test(__LINE__, {"-a", "-c"}, active{1,0,0,0,0,0, 0});
-        test(__LINE__, {"-a", "-d"}, active{1,0,0,0,0,0, 0});
-        test(__LINE__, {"-a", "-e"}, active{1,0,0,0,0,0, 0});
-        test(__LINE__, {"-a", "-f"}, active{1,0,0,0,0,0, 0});
-        test(__LINE__, {"-a", "-i", "123"}, active{1,0,0,0,0,0, 0});
+    test({"-a", "-c"}, active{1,0,0,0,0,0, 0});
+    test({"-a", "-d"}, active{1,0,0,0,0,0, 0});
+    test({"-a", "-e"}, active{1,0,0,0,0,0, 0});
+    test({"-a", "-f"}, active{1,0,0,0,0,0, 0});
+    test({"-a", "-i", "123"}, active{1,0,0,0,0,0, 0});
 
-        test(__LINE__, {"-b"}, active{0,1,0,0,0,0, 0});
-        test(__LINE__, {"-b", "-a"}, active{0,1,0,0,0,0, 0});
-        test(__LINE__, {"-a", "-b"}, active{1,1,0,0,0,0, 0});
+    test({"-b"}, active{0,1,0,0,0,0, 0});
+    test({"-b", "-a"}, active{0,1,0,0,0,0, 0});
+    test({"-a", "-b"}, active{1,1,0,0,0,0, 0});
 
-        test(__LINE__, {"-b", "-c"}, active{0,1,1,0,0,0, 0});
-        test(__LINE__, {"-a", "-b", "-c"}, active{1,1,1,0,0,0, 0});
-        test(__LINE__, {"-a", "-b", "-c", "-i"}, active{1,1,1,0,0,0, 0});
-        test(__LINE__, {"-a", "-b", "-c", "-i", "123"}, active{1,1,1,0,0,0, 123});
+    test({"-b", "-c"}, active{0,1,1,0,0,0, 0});
+    test({"-a", "-b", "-c"}, active{1,1,1,0,0,0, 0});
+    test({"-a", "-b", "-c", "-i"}, active{1,1,1,0,0,0, 0});
+    test({"-a", "-b", "-c", "-i", "123"}, active{1,1,1,0,0,0, 123});
 
-        test(__LINE__, {"-b", "-i", "123"},             active{0,1,0,0,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-i", "123"},       active{1,1,0,0,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-c", "-i", "123"}, active{1,1,1,0,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-d", "-i", "123"}, active{1,1,0,1,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-i", "123", "-c"}, active{1,1,1,0,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-i", "123", "-d"}, active{1,1,0,1,0,0, 123});
+    test({"-b", "-i", "123"},             active{0,1,0,0,0,0, 123});
+    test({"-a", "-b", "-i", "123"},       active{1,1,0,0,0,0, 123});
+    test({"-a", "-b", "-c", "-i", "123"}, active{1,1,1,0,0,0, 123});
+    test({"-a", "-b", "-d", "-i", "123"}, active{1,1,0,1,0,0, 123});
+    test({"-a", "-b", "-i", "123", "-c"}, active{1,1,1,0,0,0, 123});
+    test({"-a", "-b", "-i", "123", "-d"}, active{1,1,0,1,0,0, 123});
 
-        test(__LINE__, {"-b", "-i", "123", "-a"}, active{0,1,0,0,0,0, 123});
-        test(__LINE__, {"-b", "-i", "123", "-a"}, active{0,1,0,0,0,0, 123});
+    test({"-b", "-i", "123", "-a"}, active{0,1,0,0,0,0, 123});
+    test({"-b", "-i", "123", "-a"}, active{0,1,0,0,0,0, 123});
 
-        test(__LINE__, {"-b", "-i", "123", "-d", "-c"}, active{0,1,1,1,0,0, 123});
-        test(__LINE__, {"-b", "-i", "123", "-c", "-d"}, active{0,1,1,1,0,0, 123});
-        test(__LINE__, {"-b", "-c", "-i", "123", "-d"}, active{0,1,1,1,0,0, 123});
-        test(__LINE__, {"-b", "-c", "-d", "-i", "123"}, active{0,1,1,1,0,0, 123});
-        test(__LINE__, {"-b", "-d", "-c", "-i", "123"}, active{0,1,1,1,0,0, 123});
-        test(__LINE__, {"-b", "-d", "-i", "123", "-c"}, active{0,1,1,1,0,0, 123});
+    test({"-b", "-i", "123", "-d", "-c"}, active{0,1,1,1,0,0, 123});
+    test({"-b", "-i", "123", "-c", "-d"}, active{0,1,1,1,0,0, 123});
+    test({"-b", "-c", "-i", "123", "-d"}, active{0,1,1,1,0,0, 123});
+    test({"-b", "-c", "-d", "-i", "123"}, active{0,1,1,1,0,0, 123});
+    test({"-b", "-d", "-c", "-i", "123"}, active{0,1,1,1,0,0, 123});
+    test({"-b", "-d", "-i", "123", "-c"}, active{0,1,1,1,0,0, 123});
 
-        test(__LINE__, {"-a", "-b", "-i", "123", "-d", "-c"}, active{1,1,1,1,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-i", "123", "-c", "-d"}, active{1,1,1,1,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-c", "-i", "123", "-d"}, active{1,1,1,1,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-c", "-d", "-i", "123"}, active{1,1,1,1,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-d", "-c", "-i", "123"}, active{1,1,1,1,0,0, 123});
-        test(__LINE__, {"-a", "-b", "-d", "-i", "123", "-c"}, active{1,1,1,1,0,0, 123});
+    test({"-a", "-b", "-i", "123", "-d", "-c"}, active{1,1,1,1,0,0, 123});
+    test({"-a", "-b", "-i", "123", "-c", "-d"}, active{1,1,1,1,0,0, 123});
+    test({"-a", "-b", "-c", "-i", "123", "-d"}, active{1,1,1,1,0,0, 123});
+    test({"-a", "-b", "-c", "-d", "-i", "123"}, active{1,1,1,1,0,0, 123});
+    test({"-a", "-b", "-d", "-c", "-i", "123"}, active{1,1,1,1,0,0, 123});
+    test({"-a", "-b", "-d", "-i", "123", "-c"}, active{1,1,1,1,0,0, 123});
 
-        test(__LINE__, {"-b", "-c", "-d"},             active{0,1,1,1,0,0, 0});
-        test(__LINE__, {"-b", "-c", "-d", "-e"},       active{0,1,1,1,1,0, 0});
-        test(__LINE__, {"-b", "-c", "-d", "-e", "-f"}, active{0,1,1,1,1,1, 0});
+    test({"-b", "-c", "-d"},             active{0,1,1,1,0,0, 0});
+    test({"-b", "-c", "-d", "-e"},       active{0,1,1,1,1,0, 0});
+    test({"-b", "-c", "-d", "-e", "-f"}, active{0,1,1,1,1,1, 0});
 
-        test(__LINE__, {"-a", "-b", "-c", "-d"},             active{1,1,1,1,0,0, 0});
-        test(__LINE__, {"-a", "-b", "-c", "-d", "-e"},       active{1,1,1,1,1,0, 0});
-        test(__LINE__, {"-a", "-b", "-c", "-d", "-e", "-f"}, active{1,1,1,1,1,1, 0});
+    test({"-a", "-b", "-c", "-d"},             active{1,1,1,1,0,0, 0});
+    test({"-a", "-b", "-c", "-d", "-e"},       active{1,1,1,1,1,0, 0});
+    test({"-a", "-b", "-c", "-d", "-e", "-f"}, active{1,1,1,1,1,1, 0});
 
-        test(__LINE__, {"-b", "-f"},       active{0,1,0,0,0,0, 0});
-        test(__LINE__, {"-b", "-e", "-f"}, active{0,1,0,0,1,1, 0});
+    test({"-b", "-f"},       active{0,1,0,0,0,0, 0});
+    test({"-b", "-e", "-f"}, active{0,1,0,0,1,1, 0});
 
-        test(__LINE__, {"-a", "-b", "-f"},       active{1,1,0,0,0,0, 0});
-        test(__LINE__, {"-a", "-b", "-e", "-f"}, active{1,1,0,0,1,1, 0});
+    test({"-a", "-b", "-f"},       active{1,1,0,0,0,0, 0});
+    test({"-a", "-b", "-e", "-f"}, active{1,1,0,0,1,1, 0});
 
-        test(__LINE__, {"-b", "-e", "-c"},        active{0,1,0,0,1,0, 0});
-        test(__LINE__, {"-b", "-e", "-d"},        active{0,1,0,0,1,0, 0});
-        test(__LINE__, {"-b", "-e", "-i", "123"}, active{0,1,0,0,1,0, 0});
+    test({"-b", "-e", "-c"},        active{0,1,0,0,1,0, 0});
+    test({"-b", "-e", "-d"},        active{0,1,0,0,1,0, 0});
+    test({"-b", "-e", "-i", "123"}, active{0,1,0,0,1,0, 0});
 
-        test(__LINE__, {"-a", "-b", "-e", "-c"},        active{1,1,0,0,1,0, 0});
-        test(__LINE__, {"-a", "-b", "-e", "-d"},        active{1,1,0,0,1,0, 0});
-        test(__LINE__, {"-a", "-b", "-e", "-i", "123"}, active{1,1,0,0,1,0, 0});
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({"-a", "-b", "-e", "-c"},        active{1,1,0,0,1,0, 0});
+    test({"-a", "-b", "-e", "-d"},        active{1,1,0,0,1,0, 0});
+    test({"-a", "-b", "-e", "-i", "123"}, active{1,1,0,0,1,0, 0});
 }

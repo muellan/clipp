@@ -10,31 +10,24 @@
 
 #include "testing.h"
 
+
 using namespace clipp;
 
+namespace {
+
 //-------------------------------------------------------------------
-void test(int lineNo, const doc_formatting& fmt,
+void test(const doc_formatting& fmt,
           const group& cli, const std::string& expected)
 {
-    auto doc = documentation(cli,fmt).str();
-
-//    std::cout << "\n====================================\n\n" << doc << "\n";
-//    return;
-
-    if(doc != expected) {
-        std::cout << "\nEXPECTED:\n" << expected << "\nOBSERVED:\n" << doc << '\n';
-
-        throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                 " in line " + std::to_string(lineNo)};
-    }
+    CHECK(documentation(cli,fmt).str() == expected);
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("documentation of various interfaces", "[documentation]")
 {
-    try {
-
     auto fmt = doc_formatting{}
         .first_column(3)
         .doc_column(45)
@@ -61,8 +54,7 @@ int main()
         .merge_joinable_with_common_prefix(true)
         .split_alternatives(true);
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             (option("-o", "--out") & value("output file")) % "output filename",
             with_prefix("-f", option("align") >> []{} | option("noalign") >> []{} ) % "control alignment"
         ),
@@ -70,8 +62,7 @@ int main()
          "\n"
          "   -falign|-fnoalign                         control alignment");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             (option("-n", "--count") & value("count")) % "number of iterations",
             (option("-r", "--ratio") & value("ratio")) % "compression ratio",
             (option("-m") & opt_value("lines=5")) % "merge lines (default: 5)"
@@ -82,8 +73,7 @@ int main()
          "\n"
          "   -m%<lines=5>                              merge lines (default: 5)");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             "input files" % values("file"),
             "compress results" % option("-c", "--compress"),
             "lines to be ignored" % repeatable( option("-i", "--ignore") & integers("line") )
@@ -94,8 +84,7 @@ int main()
          "\n"
          "   ^(^-i~--ignore^)^%<line>                  lines to be ignored");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             option("-r", "--recursive") % "recurse into subdirectories",
             (required("-i", "--in" ) & value("input dir")) % "sets path to input directory",
             (required("-o", "--out") & value("output dir")) % "sets path to output directory"
@@ -106,8 +95,7 @@ int main()
          "\n"
          "   ^(^-o~--out^)^%<output dir>               sets path to output directory");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("infile") % "input filename",
             value("outfile") % "output filename",
             option("-s", "--split") % "split files"
@@ -118,8 +106,7 @@ int main()
          "\n"
          "   -s~--split                                split files");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             option("-a") % "activates a",
             option("-b") % "activates b",
             option("-c", "--noc") % "deactivates c",
@@ -133,8 +120,7 @@ int main()
          "\n"
          "   --hi                                      says hi");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             command("make"),
             value("file") % "name of file to make",
             option("-f", "--force") % "overwrite existing file"
@@ -143,8 +129,7 @@ int main()
          "\n"
          "   -f~--force                                overwrite existing file");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             option("-a") % "activates a",
             option("-b") % "activates b",
             option("-c", "--noc")   % "deactivates c",
@@ -158,8 +143,7 @@ int main()
          "\n"
          "   --hi                                      says hi");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             ( command("ship"), ( ( command("new"), values("name") ) |
                 ( value("name"),
                     command("move"), value("x"), value("y"), (option("--speed=") & value("kn")) % "Speed in knots [default: 10]") |
@@ -184,8 +168,7 @@ int main()
          "\n"
          "   --version                                 Show version.");
 
-
-    test(__LINE__, fmt, ( command("help")
+    test(fmt, ( command("help")
                | ( command("build"),
                    ( command("new") | command("add") ),
                    values("file"),
@@ -208,8 +191,7 @@ int main()
          "\n"
          "   -f~--out-format                           determine output format");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("file"),
             joinable(
                 option("-r") % "open read-only",
@@ -229,8 +211,7 @@ int main()
          "\n"
          "   :vim%:st3%:atom%:emacs                    editor(s) to use; multiple possible");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             (option("x") % "sets X", option("y") % "sets Y"),
             (option("a") % "activates A", option("b") % "activates B") % "documented group 1:"       ,
             "documented group 2:" % (option("-g") % "activates G", option("-h") % "activates H"),
@@ -258,8 +239,7 @@ int main()
          "\n"
          "   -e%-f                                     activates E or F");
 
-
-    test(__LINE__, fmt, ( ( command("make"), value("wordfile"), required("-dict") & value("dictionary"), option("--progress", "-p")) | (
+    test(fmt, ( ( command("make"), value("wordfile"), required("-dict") & value("dictionary"), option("--progress", "-p")) | (
             command("find"), values("infile"), required("-dict") & value("dictionary"),
             (option("-o", "--output") & value("outfile"))  % "write to file instead of stdout",
             ( option("-split"  ) | option("-nosplit"))) | command("help"),
@@ -269,8 +249,7 @@ int main()
          "\n"
          "   -v~--version                              show version");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             command("help") |
             ( command("build"),
                 "build commands" %
@@ -349,16 +328,14 @@ int main()
          "\n"
          "       -m~--memlimit                         max. size in RAM");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             command("new"),
             value("filename"),
             (option("-e", "--encoding") & value("enc")).doc("'utf8' or 'cp1252'")
         ),
         "   ^(^-e~--encoding^)^%<enc>                 'utf8' or 'cp1252'");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             values("file") % "input filenames",
             (required("-s") & value("expr")) % "string to look for",
             option("any") % "report as soon as any matches" |
@@ -371,7 +348,6 @@ int main()
         "   any                                       report as soon as any matches\n"
         "\n"
         "   all                                       report only if all match");
-
 
     auto complexcli = (
         "user interface options:" % (
@@ -413,8 +389,7 @@ int main()
         )
     );
 
-
-    test(__LINE__, fmt, complexcli,
+    test(fmt, complexcli,
          "   user interface options:\n\n"
          "       -v~--verbose                          show detailed output\n"
          "\n"
@@ -468,10 +443,9 @@ int main()
          "\n"
          "       -h~--help                             show help");
 
-
     fmt.first_column(7) .doc_column(20) .last_column(50);
 
-    test(__LINE__, fmt, complexcli,
+    test(fmt, complexcli,
         "       user interface options:\n\n"
         "           -v~--verbose\n"
         "                    show detailed output\n\n\n\n"
@@ -510,10 +484,4 @@ int main()
         "                    descend into subdirectories\n\n\n\n"
         "           -h~--help\n"
         "                    show help");
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
 }

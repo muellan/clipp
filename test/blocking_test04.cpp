@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -24,12 +26,15 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
                 x.e == y.e && x.f == y.f);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -60,79 +65,74 @@ void test(int lineNo,
     );
 
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli1,
+    run_wrapped_variants(args, cli1,
               [&]{ m1 = active{}; },
-              [&]{ return m1 == matches; });
+              [&]{ CHECK(m1 == matches); });
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli2,
+    run_wrapped_variants(args, cli2,
               [&]{ m2 = active{}; },
-              [&]{ return m2 == matches; });
+              [&]{ CHECK(m2 == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("sequence of required parameters between options", "[blocking]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    test({""}, active{});
 
-        test(__LINE__, {"a"}, active{1,0,0,0,0,0});
-        test(__LINE__, {"f"}, active{0,0,0,0,0,1});
+    test({"a"}, active{1,0,0,0,0,0});
+    test({"f"}, active{0,0,0,0,0,1});
 
-        test(__LINE__, {"b"}, active{0,1,0,0,0,0});
-        test(__LINE__, {"c"}, active{});
-        test(__LINE__, {"d"}, active{});
-        test(__LINE__, {"e"}, active{});
+    test({"b"}, active{0,1,0,0,0,0});
+    test({"c"}, active{});
+    test({"d"}, active{});
+    test({"e"}, active{});
 
-        test(__LINE__, {"b", "c"},                active{0,1,1,0,0,0});
-        test(__LINE__, {"b", "c", "d"},           active{0,1,1,1,0,0});
-        test(__LINE__, {"b", "c", "d", "e"},      active{0,1,1,1,1,0});
-        test(__LINE__, {"b", "c", "d", "e", "f"}, active{0,1,1,1,1,1});
-        test(__LINE__, {"b", "c", "d", "e", "a"}, active{1,1,1,1,1,0});
+    test({"b", "c"},                active{0,1,1,0,0,0});
+    test({"b", "c", "d"},           active{0,1,1,1,0,0});
+    test({"b", "c", "d", "e"},      active{0,1,1,1,1,0});
+    test({"b", "c", "d", "e", "f"}, active{0,1,1,1,1,1});
+    test({"b", "c", "d", "e", "a"}, active{1,1,1,1,1,0});
 
-        test(__LINE__, {"a", "b"},                active{1,1,0,0,0,0});
-        test(__LINE__, {"a", "b", "c"},           active{1,1,1,0,0,0});
-        test(__LINE__, {"a", "b", "c", "d"},      active{1,1,1,1,0,0});
-        test(__LINE__, {"a", "b", "c", "d", "e"}, active{1,1,1,1,1,0});
+    test({"a", "b"},                active{1,1,0,0,0,0});
+    test({"a", "b", "c"},           active{1,1,1,0,0,0});
+    test({"a", "b", "c", "d"},      active{1,1,1,1,0,0});
+    test({"a", "b", "c", "d", "e"}, active{1,1,1,1,1,0});
 
-        test(__LINE__, {"f", "b"},                active{0,1,0,0,0,1});
-        test(__LINE__, {"f", "b", "c"},           active{0,1,1,0,0,1});
-        test(__LINE__, {"f", "b", "c", "d"},      active{0,1,1,1,0,1});
-        test(__LINE__, {"f", "b", "c", "d", "e"}, active{0,1,1,1,1,1});
+    test({"f", "b"},                active{0,1,0,0,0,1});
+    test({"f", "b", "c"},           active{0,1,1,0,0,1});
+    test({"f", "b", "c", "d"},      active{0,1,1,1,0,1});
+    test({"f", "b", "c", "d", "e"}, active{0,1,1,1,1,1});
 
-        test(__LINE__, {"a", "b", "c", "d", "e", "f"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"f", "b", "c", "d", "e", "a"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"a", "f", "b", "c", "d", "e"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"f", "a", "b", "c", "d", "e"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"b", "c", "d", "e", "a", "f"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"b", "c", "d", "e", "f", "a"}, active{1,1,1,1,1,1});
+    test({"a", "b", "c", "d", "e", "f"}, active{1,1,1,1,1,1});
+    test({"f", "b", "c", "d", "e", "a"}, active{1,1,1,1,1,1});
+    test({"a", "f", "b", "c", "d", "e"}, active{1,1,1,1,1,1});
+    test({"f", "a", "b", "c", "d", "e"}, active{1,1,1,1,1,1});
+    test({"b", "c", "d", "e", "a", "f"}, active{1,1,1,1,1,1});
+    test({"b", "c", "d", "e", "f", "a"}, active{1,1,1,1,1,1});
 
-        test(__LINE__, {"b", "c", "a"}, active{1,1,1,0,0,0});
-        test(__LINE__, {"b", "c", "f"}, active{0,1,1,0,0,1});
-        test(__LINE__, {"b", "a", "c"}, active{1,1,0,0,0,0});
-        test(__LINE__, {"b", "f", "c"}, active{0,1,0,0,0,1});
+    test({"b", "c", "a"}, active{1,1,1,0,0,0});
+    test({"b", "c", "f"}, active{0,1,1,0,0,1});
+    test({"b", "a", "c"}, active{1,1,0,0,0,0});
+    test({"b", "f", "c"}, active{0,1,0,0,0,1});
 
-        test(__LINE__, {"b", "c", "d", "a"}, active{1,1,1,1,0,0});
-        test(__LINE__, {"b", "c", "d", "f"}, active{0,1,1,1,0,1});
-        test(__LINE__, {"b", "c", "a", "d"}, active{1,1,1,0,0,0});
-        test(__LINE__, {"b", "c", "f", "d"}, active{0,1,1,0,0,1});
-        test(__LINE__, {"b", "a", "c", "d"}, active{1,1,0,0,0,0});
-        test(__LINE__, {"b", "f", "c", "d"}, active{0,1,0,0,0,1});
+    test({"b", "c", "d", "a"}, active{1,1,1,1,0,0});
+    test({"b", "c", "d", "f"}, active{0,1,1,1,0,1});
+    test({"b", "c", "a", "d"}, active{1,1,1,0,0,0});
+    test({"b", "c", "f", "d"}, active{0,1,1,0,0,1});
+    test({"b", "a", "c", "d"}, active{1,1,0,0,0,0});
+    test({"b", "f", "c", "d"}, active{0,1,0,0,0,1});
 
-        test(__LINE__, {"b", "a", "c", "d", "e"}, active{1,1,0,0,0,0});
-        test(__LINE__, {"b", "f", "c", "d", "e"}, active{0,1,0,0,0,1});
+    test({"b", "a", "c", "d", "e"}, active{1,1,0,0,0,0});
+    test({"b", "f", "c", "d", "e"}, active{0,1,0,0,0,1});
 
-        test(__LINE__, {"b", "c", "d", "f", "a", "e"}, active{1,1,1,1,0,1});
-        test(__LINE__, {"b", "c", "f", "d", "a", "e"}, active{1,1,1,0,0,1});
-        test(__LINE__, {"b", "c", "a", "d", "f", "e"}, active{1,1,1,0,0,1});
-        test(__LINE__, {"b", "a", "c", "f", "d", "e"}, active{1,1,0,0,0,1});
-        test(__LINE__, {"b", "f", "c", "a", "d", "e"}, active{1,1,0,0,0,1});
+    test({"b", "c", "d", "f", "a", "e"}, active{1,1,1,1,0,1});
+    test({"b", "c", "f", "d", "a", "e"}, active{1,1,1,0,0,1});
+    test({"b", "c", "a", "d", "f", "e"}, active{1,1,1,0,0,1});
+    test({"b", "a", "c", "f", "d", "e"}, active{1,1,0,0,0,1});
+    test({"b", "f", "c", "a", "d", "e"}, active{1,1,0,0,0,1});
 
-        test(__LINE__, {"b", "c", "d", "a", "e"}, active{1,1,1,1,0,0});
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({"b", "c", "d", "a", "e"}, active{1,1,1,1,0,0});
 }

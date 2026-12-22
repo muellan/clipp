@@ -1,0 +1,77 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: ${{ matrix.compiler }}, C++${{ matrix.std }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        compiler: [g++-14, clang++-18]
+        std: [11, 14, 17, 20, 23, 26]
+        include:
+          # older compilers
+          - { os: ubuntu-22.04, compiler: g++-10,     std: 11 }
+          - { os: ubuntu-22.04, compiler: g++-10,     std: 17 }
+          - { os: ubuntu-22.04, compiler: clang++-13, std: 11 }
+          - { os: ubuntu-22.04, compiler: clang++-13, std: 17 }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DBUILD_TESTING=ON
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  libcxx:
+    name: clang++-18 with libc++, C++${{ matrix.std }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        std: [11, 20, 26]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install libc++
+        run: sudo apt-get update && sudo apt-get install -y libc++-18-dev libc++abi-18-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DBUILD_TESTING=ON
+          -DCMAKE_CXX_COMPILER=clang++-18
+          -DCMAKE_CXX_FLAGS=-stdlib=libc++
+          -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  msvc:
+    name: MSVC (${{ matrix.os }}), C++${{ matrix.std }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        # C++14 is the oldest standard that MSVC supports;
+        # 23 is mapped to the newest standard that MSVC supports
+        std: [14, 17, 20, 23]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_CXX_STANDARD=${{ matrix.std }}
+      - name: Build
+        run: cmake --build build --config Debug --parallel
+      - name: Test
+        run: ctest --test-dir build -C Debug --output-on-failure

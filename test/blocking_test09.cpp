@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -28,16 +30,19 @@ struct active {
     std::vector<std::string> wrong;
 
     friend bool operator == (const active& x, const active& y) noexcept {
-        return x.http == y.http && x.f == y.f &&
-               std::equal(x.tgts.begin(), x.tgts.end(), y.tgts.begin()) &&
-               std::equal(x.wrong.begin(), x.wrong.end(), y.wrong.begin());
+        return x.http == y.http && x.ftp == y.ftp && x.f == y.f &&
+               x.tgts == y.tgts &&
+               x.wrong == y.wrong;
+    }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.http, x.ftp, x.f, x.tgts, x.wrong);
     }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -51,55 +56,55 @@ void test(int lineNo,
         any_other(m.wrong)
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("positional value, repeatable value, alternatives and catch-all parameter", "[blocking][alternatives]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    SECTION("valid arguments") {
+        test({""}, active{});
 
-        test(__LINE__, {"abc"}, active{"abc", {}, false, false, {}});
+        test({"abc"}, active{"abc", {}, false, false, {}});
 
-        test(__LINE__, {"abc", "--http"}, active{"abc", {}, true, false, {}});
-        test(__LINE__, {"abc", "--ftp"}, active{"abc", {}, false, true, {}});
-        test(__LINE__, {"abc", "--ftp", "--http"}, active{"abc", {}, false, true, {}});
+        test({"abc", "--http"}, active{"abc", {}, true, false, {}});
+        test({"abc", "--ftp"}, active{"abc", {}, false, true, {}});
 
-        test(__LINE__, {"abc", "-t", "--http"}, active{"abc", {}, true, false, {}});
-        test(__LINE__, {"abc", "-t", "--ftp"}, active{"abc", {}, false, true, {}});
+        //conflicting options are not executed
+        test({"abc", "--ftp", "--http"}, active{"abc", {}, false, false, {}});
 
-        test(__LINE__, {"abc", "-t", "tgt1", "--http"}, active{"abc", {"tgt1"}, true, false, {}});
-        test(__LINE__, {"abc", "-t", "tgt1", "--ftp"}, active{"abc", {"tgt1"}, false, true, {}});
+        test({"abc", "-t", "--http"}, active{"abc", {}, true, false, {}});
+        test({"abc", "-t", "--ftp"}, active{"abc", {}, false, true, {}});
 
-        test(__LINE__, {"abc", "-t", "tgt1", "t2", "--http"}, active{"abc", {"tgt1", "t2"}, true, false, {}});
-        test(__LINE__, {"abc", "-t", "tgt1", "t2", "--ftp"}, active{"abc", {"tgt1", "t2"}, false, true, {}});
+        test({"abc", "-t", "tgt1", "--http"}, active{"abc", {"tgt1"}, true, false, {}});
+        test({"abc", "-t", "tgt1", "--ftp"}, active{"abc", {"tgt1"}, false, true, {}});
 
-
-        test(__LINE__, {"abc", "x"}, active{"abc", {}, false, false, {"x"}});
-        test(__LINE__, {"abc", "-x"}, active{"abc", {}, false, false, {"-x"}});
-        test(__LINE__, {"abc", "-ftp"}, active{"abc", {}, false, false, {"-ftp"}});
-        test(__LINE__, {"abc", "--ftpx"}, active{"abc", {}, false, false, {"--ftpx"}});
-
-        test(__LINE__, {"abc", "-x", "--http"}, active{"abc", {}, true, false, {"-x"}});
-        test(__LINE__, {"abc", "-x", "--ftp"}, active{"abc", {}, false, true, {"-x"}});
-        test(__LINE__, {"abc", "-x", "--ftp", "--http"}, active{"abc", {}, false, true, {"-x"}});
-
-        test(__LINE__, {"abc", "-t", "-x", "--http"}, active{"abc", {}, true, false, {"-x"}});
-        test(__LINE__, {"abc", "-t", "-x", "--ftp"}, active{"abc", {}, false, true, {"-x"}});
-
-        test(__LINE__, {"abc", "-t", "tgt1", "-x", "--http"}, active{"abc", {"tgt1"}, true, false, {"-x"}});
-        test(__LINE__, {"abc", "-t", "tgt1", "-x", "--ftp"}, active{"abc", {"tgt1"}, false, true, {"-x"}});
-
-        test(__LINE__, {"abc", "-t", "tgt1", "t2", "-x", "--http"}, active{"abc", {"tgt1", "t2"}, true, false, {"-x"}});
-        test(__LINE__, {"abc", "-t", "tgt1", "t2", "-x", "--ftp"}, active{"abc", {"tgt1", "t2"}, false, true, {"-x"}});
-
+        test({"abc", "-t", "tgt1", "t2", "--http"}, active{"abc", {"tgt1", "t2"}, true, false, {}});
+        test({"abc", "-t", "tgt1", "t2", "--ftp"}, active{"abc", {"tgt1", "t2"}, false, true, {}});
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("unknown arguments are caught by any_other") {
+        test({"abc", "x"}, active{"abc", {}, false, false, {"x"}});
+        test({"abc", "-x"}, active{"abc", {}, false, false, {"-x"}});
+        test({"abc", "-ftp"}, active{"abc", {}, false, false, {"-ftp"}});
+        test({"abc", "--ftpx"}, active{"abc", {}, false, false, {"--ftpx"}});
+
+        test({"abc", "-x", "--http"}, active{"abc", {}, true, false, {"-x"}});
+        test({"abc", "-x", "--ftp"}, active{"abc", {}, false, true, {"-x"}});
+        test({"abc", "-x", "--ftp", "--http"}, active{"abc", {}, false, false, {"-x"}});
+
+        test({"abc", "-t", "-x", "--http"}, active{"abc", {}, true, false, {"-x"}});
+        test({"abc", "-t", "-x", "--ftp"}, active{"abc", {}, false, true, {"-x"}});
+
+        test({"abc", "-t", "tgt1", "-x", "--http"}, active{"abc", {"tgt1"}, true, false, {"-x"}});
+        test({"abc", "-t", "tgt1", "-x", "--ftp"}, active{"abc", {"tgt1"}, false, true, {"-x"}});
+
+        test({"abc", "-t", "tgt1", "t2", "-x", "--http"}, active{"abc", {"tgt1", "t2"}, true, false, {"-x"}});
+        test({"abc", "-t", "tgt1", "t2", "-x", "--ftp"}, active{"abc", {"tgt1", "t2"}, false, true, {"-x"}});
     }
 }

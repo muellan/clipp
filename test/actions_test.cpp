@@ -19,6 +19,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 template<class T>
@@ -43,6 +45,11 @@ struct assignments {
                 x.m == y.m && x.n == y.n && x.o == y.o && x.p == y.p &&
                 x.q == y.q && x.r == y.r);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const assignments& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f, x.g, x.h, x.i,
+                             x.j, x.k, x.l, x.m, x.n, x.o, x.p, x.q, x.r);
+    }
 };
 
 using active = assignments<bool>;
@@ -50,8 +57,7 @@ using counts = assignments<int>;
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches,
           const counts& misses,
           counts blocked,
@@ -100,7 +106,7 @@ void test(int lineNo,
         option("r").set(a.r).if_blocked([&](int i){b.r=i;}).if_missing([&]{++m.r;}).if_repeated([&]{++r.r;}).if_conflicted(set(c.r,1))
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
         [&] { a = active{}; m = counts{}; c = counts{}; r = counts{};
               b = counts{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
         },
@@ -109,28 +115,34 @@ void test(int lineNo,
     );
 }
 
+} // namespace
+
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("error handlers are called for missing, blocked, conflicting and repeated parameters", "[actions][error]")
 {
-    try {
-        test(__LINE__, {""},
+    SECTION("no matches") {
+        test({""},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*blocked*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
+    }
 
-        test(__LINE__, {"b", "n", "q"},
+    SECTION("all required parameters given") {
+        test({"b", "n", "q"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*matched*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*misses*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*blocked*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
+    }
 
-        test(__LINE__, {"a"},
+    SECTION("single arguments and complete branches") {
+        test({"a"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{1,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -138,7 +150,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"b"},
+        test({"b"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -146,7 +158,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"c"},
+        test({"c"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 1,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,1,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -154,7 +166,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"c", "e"},
+        test({"c", "e"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 1,0,1, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,1,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -162,7 +174,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"c", "d"},
+        test({"c", "d"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 1,1,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -170,7 +182,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"c", "e", "d"},
+        test({"c", "e", "d"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 1,1,1, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -178,7 +190,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"c", "e", "d", "b"},
+        test({"c", "e", "d", "b"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,1, 1,1,1, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -186,7 +198,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"f"},
+        test({"f"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 1,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,1,1, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -194,7 +206,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"f", "g"},
+        test({"f", "g"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 1,1,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,1, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -202,7 +214,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"f", "g", "h"},
+        test({"f", "g", "h"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 1,1,1, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -210,7 +222,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"i"},
+        test({"i"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 1,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,1, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -218,7 +230,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"i", "j"},
+        test({"i", "j"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 1,1, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -226,7 +238,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"k"},
+        test({"k"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 1, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -234,7 +246,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"l"},
+        test({"l"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 1, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -242,7 +254,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"m"},
+        test({"m"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 1,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -250,7 +262,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"n"},
+        test({"n"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 1,0}, /*misses*/
@@ -258,7 +270,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"o"},
+        test({"o"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -266,7 +278,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"p"},
+        test({"p"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,1, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -274,7 +286,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"q"},
+        test({"q"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 1,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 0,0}, /*misses*/
@@ -282,15 +294,17 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"r"},
+        test({"r"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,1}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*blocked*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
+    }
 
-        test(__LINE__, {"o", "a", "o"},
+    SECTION("repeated parameters") {
+        test({"o", "a", "o"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{1,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -298,7 +312,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"o", "a", "p"},
+        test({"o", "a", "p"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{1,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,1, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -306,7 +320,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"o", "p"},
+        test({"o", "p"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,1, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -314,7 +328,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"o", "a", "o", "b", "p", "r", "o"},
+        test({"o", "a", "o", "b", "p", "r", "o"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{1,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,1, 0,1}, /*matched*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -322,7 +336,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 2,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"o", "o", "p", "o"},
+        test({"o", "o", "p", "o"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 1,1, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -330,7 +344,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 2,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"c", "c"},
+        test({"c", "c"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 1,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,2,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -338,7 +352,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 1,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"f", "f"},
+        test({"f", "f"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 1,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,2,2, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -346,7 +360,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 1,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"f", "g", "f", "g", "h"},
+        test({"f", "g", "f", "g", "h"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 1,1,1, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,1, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -354,7 +368,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 1,1,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"i", "i"},
+        test({"i", "i"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 1,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,2, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -362,15 +376,17 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 1,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"l", "l"},
+        test({"l", "l"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 1, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*blocked*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 1, 0,0, 0,0, 0,0}  /*repeats*/);
+    }
 
-        test(__LINE__, {"d"},
+    SECTION("blocked parameters") {
+        test({"d"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -378,7 +394,7 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"g"},
+        test({"g"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
@@ -386,17 +402,12 @@ int main()
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
 
-        test(__LINE__, {"h"},
+        test({"h"},
                  //  a b  c d e  f g h  i j  k  l  m n  o p  q r
               active{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*matched*/
               counts{0,1, 0,0,0, 0,0,0, 0,0, 0, 0, 0,1, 0,0, 1,0}, /*misses*/
               counts{0,0, 0,0,0, 0,0,1, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*blocked*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}, /*conflicts*/
               counts{0,0, 0,0,0, 0,0,0, 0,0, 0, 0, 0,0, 0,0, 0,0}  /*repeats*/);
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
     }
 }

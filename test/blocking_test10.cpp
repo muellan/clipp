@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -27,14 +29,17 @@ struct active {
 
     friend bool operator == (const active& x, const active& y) noexcept {
         return x.n == y.n && x.s == y.s && x.str == y.str &&
-               std::equal(x.nums.begin(), x.nums.end(), y.nums.begin());
+               x.nums == y.nums;
+    }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.str, x.nums, x.n, x.s);
     }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -46,38 +51,32 @@ void test(int lineNo,
         option("-s", "--str").set(m.s) & value("str", m.str)
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli,
+    run_wrapped_variants(args, cli,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("option with repeatable integers followed by other options", "[blocking][values]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    test({""}, active{});
 
+    test({"-n"},                 active{true, {}, false, ""});
+    test({"-n", "1"},            active{true, {1}, false, ""});
+    test({"-n", "1", "5"},       active{true, {1,5}, false, ""});
+    test({"-n", "1", "-3", "4"}, active{true, {1,-3,4}, false, ""});
 
-        test(__LINE__, {"-n"},                 active{true, {}, false, ""});
-        test(__LINE__, {"-n", "1"},            active{true, {1}, false, ""});
-        test(__LINE__, {"-n", "1", "5"},       active{true, {1,5}, false, ""});
-        test(__LINE__, {"-n", "1", "-3", "4"}, active{true, {1,-3,4}, false, ""});
+    test({"-s"},        active{false, {}, true, ""});
+    test({"-s", "xyz"}, active{false, {}, true, "xyz"});
 
-        test(__LINE__, {"-s"},        active{false, {}, true, ""});
-        test(__LINE__, {"-s", "xyz"}, active{false, {}, true, "xyz"});
+    test({"-n", "1",       "ab"}, active{true, {1}, false, ""});
+    test({"-n", "1", "2",  "ab"}, active{true, {1,2}, false, ""});
+    test({"-n", "1", "-3", "ab"}, active{true, {1,-3}, false, ""});
 
-        test(__LINE__, {"-n", "1",       "ab"}, active{true, {1}, false, ""});
-        test(__LINE__, {"-n", "1", "2",  "ab"}, active{true, {1,2}, false, ""});
-        test(__LINE__, {"-n", "1", "-3", "ab"}, active{true, {1,-3}, false, ""});
-
-        test(__LINE__, {"-n", "1",       "-s", "ab"}, active{true, {1}, true, "ab"});
-        test(__LINE__, {"-n", "1", "2",  "-s", "ab"}, active{true, {1,2}, true, "ab"});
-        test(__LINE__, {"-n", "1", "-3", "-s", "ab"}, active{true, {1,-3}, true, "ab"});
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({"-n", "1",       "-s", "ab"}, active{true, {1}, true, "ab"});
+    test({"-n", "1", "2",  "-s", "ab"}, active{true, {1,2}, true, "ab"});
+    test({"-n", "1", "-3", "-s", "ab"}, active{true, {1,-3}, true, "ab"});
 }

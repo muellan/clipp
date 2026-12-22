@@ -10,17 +10,13 @@
 
 #include "testing.h"
 
+namespace {
 
 //-------------------------------------------------------------------
-void test(int lineNo, bool expected, const clipp::group& cli)
+void test(bool expected, const clipp::group& cli)
 {
-    if(cli.flags_are_prefix_free() != expected) {
-
-        std::cout << "prefix '" << cli.common_flag_prefix() << "'" << std::endl;
-
-        throw std::runtime_error{"failed test " + std::string(__FILE__) +
-            " in line " + std::to_string(lineNo)};
-    }
+    INFO("common flag prefix: '" << cli.common_flag_prefix() << "'");
+    CHECK(cli.flags_are_prefix_free() == expected);
 }
 
 
@@ -78,91 +74,86 @@ make_cli_1()
         lastOpt);
 }
 
+} // namespace
+
+
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("flags that are prefixes of other flags are detected", "[flags]")
 {
     using namespace clipp;
 
-    try {
-        test( __LINE__ , true, group{} );
+    test(true, group{});
 
-        test( __LINE__ , true, ( option("-a"), option("-b") ));
+    test(true, ( option("-a"), option("-b") ));
 
-        test( __LINE__ , true, ( option(""), option("-b") ));
-        test( __LINE__ , true, ( option("-a"), option("") ));
+    test(true, ( option(""), option("-b") ));
+    test(true, ( option("-a"), option("") ));
 
-        test( __LINE__ , true, ( option("-a"), option("-b"), option("--a") ));
-        test( __LINE__ , true, ( option(""), option("-b"), option("--a") ));
-        test( __LINE__ , true, ( option("-a"), option(""), option("--a") ));
-        test( __LINE__ , true, ( option("-a"), option("-b"), option("") ));
+    test(true, ( option("-a"), option("-b"), option("--a") ));
+    test(true, ( option(""), option("-b"), option("--a") ));
+    test(true, ( option("-a"), option(""), option("--a") ));
+    test(true, ( option("-a"), option("-b"), option("") ));
 
-        test( __LINE__ , true, (
-            option("-a"), option("--a"), option("-b"), option("--b")
-        ));
+    test(true, (
+        option("-a"), option("--a"), option("-b"), option("--b")
+    ));
 
-        test( __LINE__ , true, (
-            option("-a"), option("--a-a"), option("-b"), option("--b-b")
-        ));
+    test(true, (
+        option("-a"), option("--a-a"), option("-b"), option("--b-b")
+    ));
 
-        test( __LINE__ , true, (
-            (option("-a"), option("--a-a")) % "a",
-            (option("-b"), option("--b-b")) % "b"
-        ));
+    test(true, (
+        (option("-a"), option("--a-a")) % "a",
+        (option("-b"), option("--b-b")) % "b"
+    ));
 
-        test( __LINE__ , true, ( value("-a"), option("-a"), option("-b") ));
-        test( __LINE__ , true, ( option("-a"), value("-a"), option("-b") ));
-        test( __LINE__ , true, ( option("-a"), option("-b"), value("-b") ));
+    test(true, ( value("-a"), option("-a"), option("-b") ));
+    test(true, ( option("-a"), value("-a"), option("-b") ));
+    test(true, ( option("-a"), option("-b"), value("-b") ));
 
-        test( __LINE__ , true, ( option("-a"), option("-b"), value("") ));
+    test(true, ( option("-a"), option("-b"), value("") ));
 
-        test( __LINE__ , true, (
-            option("-a"), option("--a"), option("-b"), value("-b"), option("--b")
-        ));
+    test(true, (
+        option("-a"), option("--a"), option("-b"), value("-b"), option("--b")
+    ));
 
-        test( __LINE__ , true, (
-            option("-a"), option("--a-a"), option("-b"), option("--b-b")
-        ));
+    test(true, (
+        option("-a"), option("--a-a"), option("-b"), option("--b-b")
+    ));
 
-        test( __LINE__ , true, (
-            (option("-a"), option("--a-a")) % "a",
-            (option("-b"), option("--b-b")) % "b"
-        ));
+    test(true, (
+        (option("-a"), option("--a-a")) % "a",
+        (option("-b"), option("--b-b")) % "b"
+    ));
 
-        //same flags are not an error - TODO is this OK?
-        test( __LINE__ , true, (
-            (option("-a"), option("-a")) % "a",
-            (option("-b"), option("-b")) % "b"
-        ));
+    //same flags are not an error - TODO is this OK?
+    test(true, (
+        (option("-a"), option("-a")) % "a",
+        (option("-b"), option("-b")) % "b"
+    ));
 
-        test( __LINE__ , true, (
-            (option("-a") & value("-a"), option("--a-a")) % "a",
-            (option("-b"), option("--b-b") & values("-a")) % "b"
-        ));
+    test(true, (
+        (option("-a") & value("-a"), option("--a-a")) % "a",
+        (option("-b"), option("--b-b") & values("-a")) % "b"
+    ));
 
+    test(false, ( option("-a"), option("-ab") ));
 
-        test( __LINE__ , false, ( option("-a"), option("-ab") ));
+    test(false, ( option("-ab"), option("-a") ));
 
-        test( __LINE__ , false, ( option("-ab"), option("-a") ));
+    test(false, (
+        option("-a"), option("-aa"), option("-b"), option("--b-b")
+    ));
 
-        test( __LINE__ , false, (
-            option("-a"), option("-aa"), option("-b"), option("--b-b")
-        ));
+    test(false, (
+        (option("-a"), option("--a")) % "a",
+        (option("-b"), option("-abba")) % "b"
+    ));
 
-        test( __LINE__ , false, (
-            (option("-a"), option("--a")) % "a",
-            (option("-b"), option("-abba")) % "b"
-        ));
+    test(false, (
+        (option("-a") & value("a"), option("--a")) % "a",
+        (option("-b"), option("-abba") & values("-b")) % "b"
+    ));
 
-        test( __LINE__ , false, (
-            (option("-a") & value("a"), option("--a")) % "a",
-            (option("-b"), option("-abba") & values("-b")) % "b"
-        ));
-
-        test( __LINE__, true, make_cli_1() );
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test(true, make_cli_1());
 }

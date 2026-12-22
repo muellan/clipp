@@ -1,34 +1,64 @@
+/*****************************************************************************
+ *
+ * CLIPP - command line interfaces for modern C++
+ *
+ * released under MIT license
+ *
+ * (c) 2017-2026 André Müller; foss@andremueller-online.de
+ *
+ *****************************************************************************/
+
 #ifndef CLIPP_TESTING_H_
 #define CLIPP_TESTING_H_
 
 //don't include anything else before the test subject
 #include "../include/clipp.h"
 
+#include "catch2/catch.hpp"
+
 #include <initializer_list>
-#include <algorithm>
-#include <stdexcept>
+#include <iterator>
+#include <ostream>
 #include <string>
 #include <vector>
-#include <iostream>
-#include <functional>
-#include <type_traits>
-#include <limits>
 
 
 /*************************************************************************//**
  *
- * @brief stores the location of a test definition
+ * @brief prints the members of a test result, so that Catch2 can show
+ *        expected and actual values if a check fails
  *
  *****************************************************************************/
-struct test_location
-{
-    test_location(std::string file_, int line_):
-        file{std::move(file_)}, line{line_}
-    {}
+inline std::ostream&
+print_members(std::ostream& os) { return os; }
 
-    std::string file;
-    int line;
-};
+template<class T, class... Ts>
+std::ostream&
+print_members(std::ostream& os, const T& x, const Ts&... xs)
+{
+    os << Catch::Detail::stringify(x) << (sizeof...(xs) > 0 ? " " : "");
+    return print_members(os, xs...);
+}
+
+
+
+/*************************************************************************//**
+ *
+ * @brief returns command line arguments as they would be typed
+ *
+ *****************************************************************************/
+inline std::string
+to_string(std::initializer_list<const char*> args)
+{
+    std::string s;
+    for(const auto& a : args) {
+        if(!s.empty()) s += ' ';
+        s += '"';
+        s += a;
+        s += '"';
+    }
+    return s;
+}
 
 
 
@@ -71,46 +101,30 @@ wrapped_variants(const CLI& cli)
 
 /*************************************************************************//**
  *
- * @brief runs CLI validity tests based on differently wrapped variants of
+ * @brief parses the arguments with differently wrapped variants of
  *        the original input CLI
  *
+ * @param initialize  resets all target variables; called before each parsing
+ * @param check       CHECKs the target variables; called after each parsing
+ *
  *****************************************************************************/
-template<class CLI>
+template<class CLI, class Initialize, class Check>
 void run_wrapped_variants(
-    const test_location& info,
-    const std::initializer_list<const char*>& args,
+    std::initializer_list<const char*> args,
     const CLI& cli,
-    std::function<void()> initialize,
-    std::function<bool()> valid)
+    Initialize&& initialize,
+    Check&& check)
 {
-    using std::cout;
-    using std::to_string;
+    INFO("arguments: " << to_string(args));
 
     int variant = 0;
     for(const auto& wrappedCli : wrapped_variants(cli)) {
         ++variant;
+        INFO("interface variant: " << variant);
 
         initialize();
-
-        parse(args, wrappedCli);
-
-//        cout << "==============================================\n"
-//             << " in file " << info.file << " in line " << info.line
-//             << " with variant " << variant << '\n'
-//             << "==============================================\n";
-//        clipp::debug::print(cout, wrappedCli);
-//        cout << "args = { ";
-//        for(const auto& a : args) cout << '"' << a << "\" ";
-//        cout << "}\n";
-//        auto res = clipp::parse(args, wrappedCli);
-//        cout << "----------------------------------------------\n";
-//        clipp::debug::print(cout, res);
-
-        if(!valid()) {
-            throw std::runtime_error{"failed test " + info.file +
-                                     " in line " + to_string(info.line) +
-                                     " with variant " + to_string(variant) };
-        }
+        clipp::parse(args, wrappedCli);
+        check();
     }
 }
 
@@ -118,36 +132,21 @@ void run_wrapped_variants(
 
 /*************************************************************************//**
  *
- * @brief runs CLI validity test
+ * @brief parses the arguments with the unmodified CLI
+ *
+ * @param check  CHECKs the target variables; called after parsing
  *
  *****************************************************************************/
-template<class CLI>
+template<class CLI, class Check>
 void run_test(
-    const test_location& info,
-    const std::initializer_list<const char*>& args,
+    std::initializer_list<const char*> args,
     const CLI& cli,
-    std::function<bool()> valid)
+    Check&& check)
 {
-    using std::cout;
-    using std::to_string;
+    INFO("arguments: " << to_string(args));
 
-    parse(args, cli);
-
-//    cout << "==============================================\n"
-//         << " in file " << info.file << " in line " << info.line << '\n'
-//         << "==============================================\n";
-//    clipp::debug::print(cout, cli);
-//    cout << "args = { ";
-//    for(const auto& a : args) cout << '"' << a << "\" ";
-//    cout << "}\n";
-//    auto res = clipp::parse(args, cli);
-//    cout << "----------------------------------------------\n";
-//    clipp::debug::print(cout, res);
-
-    if(!valid()) {
-        throw std::runtime_error{"failed test " + info.file +
-                                 " in line " + to_string(info.line) };
-    }
+    clipp::parse(args, cli);
+    check();
 }
 
 

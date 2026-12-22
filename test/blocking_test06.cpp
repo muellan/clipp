@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -24,12 +26,15 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
                 x.e == y.e && x.f == y.f);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.e, x.f);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
@@ -49,9 +54,9 @@ void test(int lineNo,
         ).doc("group def")
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli1,
+    run_wrapped_variants(args, cli1,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 
 
     auto cli2 = (
@@ -70,9 +75,9 @@ void test(int lineNo,
         ).doc("group def")
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli2,
+    run_wrapped_variants(args, cli2,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 
 
     auto cli3 = (
@@ -92,9 +97,9 @@ void test(int lineNo,
         ).doc("group (de)f")
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli3,
+    run_wrapped_variants(args, cli3,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 
 
     auto cli4 = (
@@ -120,62 +125,57 @@ void test(int lineNo,
         ).doc("group ((de)f)y")
     );
 
-    run_wrapped_variants({ __FILE__, lineNo }, args, cli4,
+    run_wrapped_variants(args, cli4,
               [&]{ m = active{}; },
-              [&]{ return m == matches; });
+              [&]{ CHECK(m == matches); });
 
 }
 
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("sequence of groups", "[blocking]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    test({""}, active{});
 
-        test(__LINE__, {"a"}, active{1,0,0,0,0,0});
-        test(__LINE__, {"b"}, active{0,1,0,0,0,0});
-        test(__LINE__, {"c"}, active{0,0,1,0,0,0});
+    test({"a"}, active{1,0,0,0,0,0});
+    test({"b"}, active{0,1,0,0,0,0});
+    test({"c"}, active{0,0,1,0,0,0});
 
-        test(__LINE__, {"d"}, active{0,0,0,0,0,0});
-        test(__LINE__, {"e"}, active{0,0,0,0,0,0});
-        test(__LINE__, {"f"}, active{0,0,0,0,0,0});
+    test({"d"}, active{0,0,0,0,0,0});
+    test({"e"}, active{0,0,0,0,0,0});
+    test({"f"}, active{0,0,0,0,0,0});
 
-        test(__LINE__, {"a", "d"}, active{1,0,0,1,0,0});
-        test(__LINE__, {"a", "e"}, active{1,0,0,0,1,0});
-        test(__LINE__, {"a", "f"}, active{1,0,0,0,0,1});
+    test({"a", "d"}, active{1,0,0,1,0,0});
+    test({"a", "e"}, active{1,0,0,0,1,0});
+    test({"a", "f"}, active{1,0,0,0,0,1});
 
-        test(__LINE__, {"b", "d"}, active{0,1,0,1,0,0});
-        test(__LINE__, {"b", "e"}, active{0,1,0,0,1,0});
-        test(__LINE__, {"b", "f"}, active{0,1,0,0,0,1});
+    test({"b", "d"}, active{0,1,0,1,0,0});
+    test({"b", "e"}, active{0,1,0,0,1,0});
+    test({"b", "f"}, active{0,1,0,0,0,1});
 
-        test(__LINE__, {"c", "d"}, active{0,0,1,1,0,0});
-        test(__LINE__, {"c", "e"}, active{0,0,1,0,1,0});
-        test(__LINE__, {"c", "f"}, active{0,0,1,0,0,1});
+    test({"c", "d"}, active{0,0,1,1,0,0});
+    test({"c", "e"}, active{0,0,1,0,1,0});
+    test({"c", "f"}, active{0,0,1,0,0,1});
 
-        test(__LINE__, {"c", "b", "d"}, active{0,1,1,1,0,0});
-        test(__LINE__, {"b", "a", "e"}, active{1,1,0,0,1,0});
-        test(__LINE__, {"c", "a", "f"}, active{1,0,1,0,0,1});
+    test({"c", "b", "d"}, active{0,1,1,1,0,0});
+    test({"b", "a", "e"}, active{1,1,0,0,1,0});
+    test({"c", "a", "f"}, active{1,0,1,0,0,1});
 
-        test(__LINE__, {"c", "a", "b", "d"}, active{1,1,1,1,0,0});
-        test(__LINE__, {"b", "c", "a", "e"}, active{1,1,1,0,1,0});
-        test(__LINE__, {"c", "b", "a", "f"}, active{1,1,1,0,0,1});
+    test({"c", "a", "b", "d"}, active{1,1,1,1,0,0});
+    test({"b", "c", "a", "e"}, active{1,1,1,0,1,0});
+    test({"c", "b", "a", "f"}, active{1,1,1,0,0,1});
 
-        test(__LINE__, {"c", "a", "b", "d", "e"}, active{1,1,1,1,1,0});
-        test(__LINE__, {"b", "c", "a", "e", "d"}, active{1,1,1,1,1,0});
-        test(__LINE__, {"c", "b", "a", "f", "d"}, active{1,1,1,1,0,1});
-        test(__LINE__, {"c", "b", "a", "d", "f"}, active{1,1,1,1,0,1});
-        test(__LINE__, {"c", "b", "a", "f", "e"}, active{1,1,1,0,1,1});
-        test(__LINE__, {"c", "b", "a", "e", "f"}, active{1,1,1,0,1,1});
+    test({"c", "a", "b", "d", "e"}, active{1,1,1,1,1,0});
+    test({"b", "c", "a", "e", "d"}, active{1,1,1,1,1,0});
+    test({"c", "b", "a", "f", "d"}, active{1,1,1,1,0,1});
+    test({"c", "b", "a", "d", "f"}, active{1,1,1,1,0,1});
+    test({"c", "b", "a", "f", "e"}, active{1,1,1,0,1,1});
+    test({"c", "b", "a", "e", "f"}, active{1,1,1,0,1,1});
 
-        test(__LINE__, {"a", "b", "c", "d", "e", "f"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"c", "b", "a", "f", "e", "d"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"c", "b", "a", "f", "d", "e"}, active{1,1,1,1,1,1});
-        test(__LINE__, {"c", "b", "a", "e", "d", "f"}, active{1,1,1,1,1,1});
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
+    test({"a", "b", "c", "d", "e", "f"}, active{1,1,1,1,1,1});
+    test({"c", "b", "a", "f", "e", "d"}, active{1,1,1,1,1,1});
+    test({"c", "b", "a", "f", "d", "e"}, active{1,1,1,1,1,1});
+    test({"c", "b", "a", "e", "d", "f"}, active{1,1,1,1,1,1});
 }

@@ -10,31 +10,24 @@
 
 #include "testing.h"
 
+
 using namespace clipp;
 
+namespace {
+
 //-------------------------------------------------------------------
-void test(int lineNo, const doc_formatting& fmt,
+void test(const doc_formatting& fmt,
           const group& cli, const std::string& expected)
 {
-    auto us = usage_lines(cli,fmt).str();
-
-//    std::cout << "\n======================================\n\n" << us << "\n";
-//    return;
-
-    if(us != expected) {
-        std::cout << "\nEXPECTED:\n" << expected << "\nOBSERVED:\n" << us << '\n';
-
-        throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                 " in line " + std::to_string(lineNo)};
-    }
+    CHECK(usage_lines(cli,fmt).str() == expected);
 }
+
+} // namespace
 
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("usage lines of various interfaces", "[usage]")
 {
-    try {
-
     auto fmt = doc_formatting{}
         .first_column(3)
         .doc_column(9)
@@ -60,107 +53,93 @@ int main()
         .merge_joinable_with_common_prefix(true)
         .split_alternatives(true);
 
-    test(__LINE__, fmt, group( option("-a") ), "   [-a]");
-    test(__LINE__, fmt, group( option("-a", "--all") ), "   [-a]");
-    test(__LINE__, fmt, group( option("-a").repeatable(true) ), "   ,,,[-a]...");
+    test(fmt, group( option("-a") ), "   [-a]");
+    test(fmt, group( option("-a", "--all") ), "   [-a]");
+    test(fmt, group( option("-a").repeatable(true) ), "   ,,,[-a]...");
 
-    test(__LINE__, fmt, group( required("-a") ), "   -a");
-    test(__LINE__, fmt, group( required("-a", "--all") ), "   -a");
-    test(__LINE__, fmt, group( required("-a").repeatable(true) ), "   ,,,-a...");
+    test(fmt, group( required("-a") ), "   -a");
+    test(fmt, group( required("-a", "--all") ), "   -a");
+    test(fmt, group( required("-a").repeatable(true) ), "   ,,,-a...");
 
-    test(__LINE__, fmt, group( command("-a") ), "   -a");
-    test(__LINE__, fmt, group( command("-a", "--all") ), "   -a");
-    test(__LINE__, fmt, group( command("-a").repeatable(true) ), "   ,,,-a...");
+    test(fmt, group( command("-a") ), "   -a");
+    test(fmt, group( command("-a", "--all") ), "   -a");
+    test(fmt, group( command("-a").repeatable(true) ), "   ,,,-a...");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("geometry file"),
             option("-translate") & value("x") & value("y") & value("z"),
             option("-rotate") & value("azimuth") & value("polar")),
          "   <geometry file>#[-translate%<x>%<y>%<z>]#[-rotate%<azimuth>%<polar>]");
 
+    test(fmt, joinable( values("string")), "   ,,,<string>...");
 
-    test(__LINE__, fmt, joinable( values("string")), "   ,,,<string>...");
-
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             (option("-o", "--out") & value("output file")) % "output filename",
             with_prefix("-f", option("align") >> []{} | option("noalign") >> []{} ) % "control alignment"),
          "   [-o%<output file>]#[-f§(§align|noalign§)§]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             (option("-n", "--count") & value("count")) % "number of iterations",
             (option("-r", "--ratio") & value("ratio")) % "compression ratio",
             (option("-m") & opt_value("lines=5")) % "merge lines (default: 5)"),
          "   [-n%<count>]#[-r%<ratio>]#[-m%[<lines=5>]]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             "input files" % values("file"),
             "compress results" % option("-c", "--compress"),
             "lines to be ignored" % repeatable( option("-i", "--ignore") & integers("line") )),
          "   ,,,<file>...#[-c]#,,,[-i%,,,<line>...]...");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("file").if_missing([]{}).if_repeated([](int){}),
             required("-t") & values("target").if_missing([]{}).if_blocked([]{}),
             option("--http") | option("--ftp").if_conflicted([]{}),
             any_other()),
          "   <file>#-t%,,,<target>...#[--§(§http|ftp§)§]#,,,[<?>]...");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             option("-r", "--recursive") % "recurse into subdirectories",
             (required("-i", "--in" ) & value("input dir")) % "sets path to input directory",
             (required("-o", "--out") & value("output dir")) % "sets path to output directory"),
          "   [-r]#-i%<input dir>#-o%<output dir>");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             values("directory") % "input files",
             option("-c", "--compress") % "compress results",
             (option("-i", "--ignore") & values("line")) % "lines to be ignored"),
          "   ,,,<directory>...#[-c]#[-i%,,,<line>...]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("infile") % "input filename",
             value("outfile") % "output filename",
             option("-s", "--split") % "split files" ),
          "   <infile>%<outfile>%[-s]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             option("-a") % "activates a",
             option("-b") % "activates b",
             option("-c", "--noc") % "deactivates c",
             option("--hi")([]{}) % "says hi"),
          "   [-a]%[-b]%[-c]%[--hi]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             command("make"),
             value("file") % "name of file to make",
             option("-f", "--force") % "overwrite existing file"),
          "   make%<file>%[-f]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             option("-a") % "activates a",
             option("-b") % "activates b",
             option("-c", "--noc")   % "deactivates c",
             option("--hi")([]{}) % "says hi"),
          "   [-a]%[-b]%[-c]%[--hi]");
 
-
-    test(__LINE__, fmt,
+    test(fmt,
          joinable(repeatable( option(",") , opt_number("number"))),
          "   ,,,([,]%[<number>])...");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             ( command("ship"), ( ( command("new"), values("name") ) |
                 ( value("name"),
                     command("move"), value("x"), value("y"), (option("--speed=") & value("kn")) % "Speed in knots [default: 10]") |
@@ -181,8 +160,7 @@ int main()
          "   -h\n"
          "   --version");
 
-
-    test(__LINE__, fmt, ( command("help")
+    test(fmt, ( command("help")
                | ( command("build"),
                    ( command("new") | command("add") ),
                    values("file"),
@@ -200,8 +178,7 @@ int main()
        "   build#§(§new|add§)§#,,,<file>...#[-v]#[-b%[<size=10>]]#[--§(§init|no-init§)§]\n"
        "   query#<infile>#-o%<outfile>#[-f%<format>]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("file"),
             joinable(
                 option("-r") % "open read-only",
@@ -214,8 +191,7 @@ int main()
             ) % "editor(s) to use; multiple possible"),
          "   <file>#[-rbs]#$($[:vim]%[:st3]%[:atom]%[:emacs]$)$");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             (option("x") % "sets X", option("y") % "sets Y"),
             (option("a") % "activates A", option("b") % "activates B") % "documented group 1:"       ,
             "documented group 2:" % (option("-g") % "activates G", option("-h") % "activates H"),
@@ -223,8 +199,7 @@ int main()
          ,
          "   [x]#[y]#[a]%[b]#[-g]%[-h]#[-e]%[-f]");
 
-
-    test(__LINE__, fmt, ( ( command("make"), value("wordfile"), required("-dict") & value("dictionary"), option("--progress", "-p")) | (
+    test(fmt, ( ( command("make"), value("wordfile"), required("-dict") & value("dictionary"), option("--progress", "-p")) | (
             command("find"), values("infile"), required("-dict") & value("dictionary"),
             (option("-o", "--output") & value("outfile"))  % "write to file instead of stdout",
             ( option("-split"  ) | option("-nosplit"))) | command("help"),
@@ -234,8 +209,7 @@ int main()
        "   find#,,,<infile>...#-dict%<dictionary>#[-o%<outfile>]#[-§(§split|nosplit§)§]#[-v]\n"
        "   help#[-v]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             command("help") |
             ( command("build"),
                 "build commands" %
@@ -282,21 +256,18 @@ int main()
         "   remove#a§(§ny|ll§)§#<regex>\n"
         "   modify#[-c]#[-u]#[-m%<size>]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             value("input file"),
             option("-r", "--recursive"),
             option("-o") & value("output format"),
             option("-utf16")),
          "   <input file>#[-r]#[-o%<output format>]#[-utf16]");
 
-
-    test(__LINE__, fmt,
+    test(fmt,
          joinable( repeatable(option("a")([]{})|option("b")([]{})) ),
          "   ,,,[a|b]...");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             "user interface options:" % (
                 option("-v", "--verbose") % "show detailed output",
                 option("-i", "--interactive") % "use interactive mode"
@@ -341,19 +312,16 @@ int main()
          "   [-v]%[-i]#merge#content#[--git-style]#[-m%<marker>]#-o%<outdir>#[--show-conflicts]#,,,<files>...%[-r]%[-h]\n"
          "   [-v]%[-i]#list#,,,<files>...%[-r]%[-h]");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             command("new"),
             value("filename"),
             (option("-e", "--encoding") & value("enc")).doc("'utf8' or 'cp1252'")
         ), "   new#<filename>#[-e%<enc>]");
 
-
-    test(__LINE__, fmt, ( command("auto") | ( command("label"), value("character") )),
+    test(fmt, ( command("auto") | ( command("label"), value("character") )),
          "   §(§auto^(label%<character>)§)§");
 
-
-    test(__LINE__, fmt, (
+    test(fmt, (
             values("file") % "input filenames",
             (required("-s") & value("expr")) % "string to look for",
             option("any") % "report as soon as any matches" |
@@ -361,13 +329,6 @@ int main()
         ),
         "   ,,,<file>...#-s%<expr>#[a§(§ny|ll§)§]");
 
-
-    test(__LINE__, fmt, ( value(""), option("-x"), option("-y") ),
+    test(fmt, ( value(""), option("-x"), option("-y") ),
          "   <?>%[-x]%[-y]");
-
-    }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
-    }
 }

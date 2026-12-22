@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -26,15 +28,20 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
                 x.conflict == y.conflict && x.missing == y.missing);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.conflict, x.missing);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
+
+    INFO("arguments: " << to_string(args));
 
     {
         active m;
@@ -48,10 +55,7 @@ void test(int lineNo,
         m.missing = res.missing().size();
         m.conflict = res.any_conflict();
 
-        if(!(m == matches)) {
-            throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                     " #1 in line " + std::to_string(lineNo)};
-        }
+        CHECK(m == matches);
     }
     {
         active m;
@@ -70,48 +74,44 @@ void test(int lineNo,
         m.missing = res.missing().size();
         m.conflict = res.any_conflict();
 
-        if(!(m == matches)) {
-            throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                     " #2 in line " + std::to_string(lineNo)};
-        }
+        CHECK(m == matches);
     }
 }
 
+} // namespace
+
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("alternative required flags", "[alternatives][error]")
 {
-    try {
-        {
-            active e; e.missing  = 4;
-            test(__LINE__, {""}, e);
-            test(__LINE__, {"x"}, e);
-            test(__LINE__, {"-x"}, e);
-            test(__LINE__, {"x", "-y"}, e);
-        }
-
-        //parsing should catch all occurrences
-        test(__LINE__, {"-a"}, active{1,0,0,0});
-        test(__LINE__, {"-b"}, active{0,1,0,0});
-        test(__LINE__, {"-c"}, active{0,0,1,0});
-        test(__LINE__, {"-d"}, active{0,0,0,1});
-
-        {
-            active e; e.conflict = true;
-            test(__LINE__, {"-a","-b"}, e);
-            test(__LINE__, {"-b","-a"}, e);
-            test(__LINE__, {"-b","-c"}, e);
-            test(__LINE__, {"-c","-b"}, e);
-            test(__LINE__, {"-a","-d"}, e);
-            test(__LINE__, {"-d","-a"}, e);
-            test(__LINE__, {"-d","-a","-c"}, e);
-            test(__LINE__, {"-c","-b","-a"}, e);
-            test(__LINE__, {"-a","-b","-c", "-d"}, e);
-            test(__LINE__, {"-c","-a","-d", "-b"}, e);
-        }
+    SECTION("all alternatives missing") {
+        active e;
+        e.missing = 4;
+        test({""}, e);
+        test({"x"}, e);
+        test({"-x"}, e);
+        test({"x", "-y"}, e);
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("one alternative given") {
+        test({"-a"}, active{1,0,0,0});
+        test({"-b"}, active{0,1,0,0});
+        test({"-c"}, active{0,0,1,0});
+        test({"-d"}, active{0,0,0,1});
+    }
+
+    SECTION("conflicts") {
+        active e;
+        e.conflict = true;
+        test({"-a","-b"}, e);
+        test({"-b","-a"}, e);
+        test({"-b","-c"}, e);
+        test({"-c","-b"}, e);
+        test({"-a","-d"}, e);
+        test({"-d","-a"}, e);
+        test({"-d","-a","-c"}, e);
+        test({"-c","-b","-a"}, e);
+        test({"-a","-b","-c", "-d"}, e);
+        test({"-c","-a","-d", "-b"}, e);
     }
 }

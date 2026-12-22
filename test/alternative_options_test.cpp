@@ -10,6 +10,8 @@
 
 #include "testing.h"
 
+namespace {
+
 
 //-------------------------------------------------------------------
 struct active {
@@ -25,15 +27,20 @@ struct active {
         return (x.a == y.a && x.b == y.b && x.c == y.c &&
                 x.d == y.d && x.conflict == y.conflict);
     }
+
+    friend std::ostream& operator << (std::ostream& os, const active& x) {
+        return print_members(os, x.a, x.b, x.c, x.d, x.conflict);
+    }
 };
 
 
 //-------------------------------------------------------------------
-void test(int lineNo,
-          const std::initializer_list<const char*> args,
+void test(std::initializer_list<const char*> args,
           const active& matches)
 {
     using namespace clipp;
+
+    INFO("arguments: " << to_string(args));
 
     {
         active m;
@@ -46,10 +53,7 @@ void test(int lineNo,
         auto res = parse(args, cli);
         m.conflict = res.any_conflict();
 
-        if(!(m == matches)) {
-            throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                     " #1 in line " + std::to_string(lineNo)};
-        }
+        CHECK(m == matches);
     }
     {
         active m;
@@ -67,45 +71,41 @@ void test(int lineNo,
         auto res = parse(args, cli);
         m.conflict = res.any_conflict();
 
-        if(!(m == matches)) {
-            throw std::runtime_error{"failed " + std::string( __FILE__ ) +
-                                     " #2 in line " + std::to_string(lineNo)};
-        }
+        CHECK(m == matches);
     }
 }
 
+} // namespace
+
 
 //-------------------------------------------------------------------
-int main()
+TEST_CASE("alternative options are mutually exclusive", "[alternatives]")
 {
-    try {
-        test(__LINE__, {""}, active{});
+    SECTION("no conflict") {
+        test({""}, active{});
 
-        test(__LINE__, {"-a"}, active{1,0,0,0});
-        test(__LINE__, {"-b"}, active{0,1,0,0});
-        test(__LINE__, {"-c"}, active{0,0,1,0});
-        test(__LINE__, {"-d"}, active{0,0,0,1});
-
-        {
-            active e; e.conflict = true;
-            test(__LINE__, {"-a","-b"}, e);
-            test(__LINE__, {"-b","-a"}, e);
-            test(__LINE__, {"-c","-b"}, e);
-            test(__LINE__, {"-d","-c"}, e);
-            test(__LINE__, {"-a","-d"}, e);
-
-            test(__LINE__, {"-a","-b","-c"}, e);
-            test(__LINE__, {"-c","-b","-a"}, e);
-            test(__LINE__, {"-d","-a","-c"}, e);
-
-            test(__LINE__, {"-a","-b","-c", "-d"}, e);
-            test(__LINE__, {"-d","-c","-b", "-a"}, e);
-            test(__LINE__, {"-c","-b","-a", "-d"}, e);
-            test(__LINE__, {"-d","-a","-c", "-b"}, e);
-        }
+        test({"-a"}, active{1,0,0,0});
+        test({"-b"}, active{0,1,0,0});
+        test({"-c"}, active{0,0,1,0});
+        test({"-d"}, active{0,0,0,1});
     }
-    catch(std::exception& e) {
-        std::cerr << e.what() << std::endl;
-        return 1;
+
+    SECTION("conflicts") {
+        active e;
+        e.conflict = true;
+        test({"-a","-b"}, e);
+        test({"-b","-a"}, e);
+        test({"-c","-b"}, e);
+        test({"-d","-c"}, e);
+        test({"-a","-d"}, e);
+
+        test({"-a","-b","-c"}, e);
+        test({"-c","-b","-a"}, e);
+        test({"-d","-a","-c"}, e);
+
+        test({"-a","-b","-c", "-d"}, e);
+        test({"-d","-c","-b", "-a"}, e);
+        test({"-c","-b","-a", "-d"}, e);
+        test({"-d","-a","-c", "-b"}, e);
     }
 }
