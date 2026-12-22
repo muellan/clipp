@@ -96,7 +96,9 @@ TEST_CASE("argument indices of main() start at 1", "[result]")
     CHECK((res.begin()+1)->index() == 2);
     CHECK(unexpected == -1);
 
-    CHECK(parse(1, argv, cli).begin() == parse(1, argv, cli).begin() + 0);
+    const auto none = parse(1, argv, cli);
+    CHECK(bool(none));
+    CHECK(none.begin() == none.end());
     CHECK(bool(parse(0, argv, cli)));
 }
 

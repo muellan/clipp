@@ -119,4 +119,5 @@ endif()
 
 # register each test case with CTest
 include(catch2/Catch.cmake)
-catch_discover_tests(clipp_tests)
+# (failed runtime checks of MSVC debug builds can block a test forever)
+catch_discover_tests(clipp_tests PROPERTIES TIMEOUT 60)
