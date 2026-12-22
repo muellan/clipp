@@ -1,7 +1,7 @@
 /*****************************************************************************
  *  ___  _    _   ___ ___
  * |  _|| |  | | | _ \ _ \   CLIPP - command line interfaces for modern C++
- * | |_ | |_ | | |  _/  _/   version 1.4.0
+ * | |_ | |_ | | |  _/  _/   version 1.5.0
  * |___||___||_| |_| |_|     https://github.com/muellan/clipp
  *
  * Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -48,6 +48,12 @@
 #include <initializer_list>
 #include <ostream>
 #include <type_traits>
+
+//MSVC reports the actual C++ version only in _MSVC_LANG by default
+#if __cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
+    #define CLIPP_HAS_STD_OPTIONAL
+    #include <optional>
+#endif
 
 
 /*************************************************************************//**
@@ -653,6 +659,78 @@ private:
 };
 
 
+#ifdef CLIPP_HAS_STD_OPTIONAL
+//-------------------------------------------------------------------
+/**
+ * @brief returns false, if the target type is a number type, but the string
+ *        doesn't start with a number that could be converted
+ */
+template<class T>
+bool is_convertible_arg([[maybe_unused]] const char* s)
+{
+    if constexpr (std::is_arithmetic<T>::value && !std::is_same<T,bool>::value) {
+        if constexpr (std::is_same<T,char>::value) {
+            if(std::strlen(s) == 1) return true;
+        }
+        if constexpr (std::is_unsigned<T>::value) {
+            if(!fwd_to_unsigned_int(s)) return false;
+        }
+        char* end = nullptr;
+        if constexpr (std::is_floating_point<T>::value) {
+            (void) std::strtold(s, &end);
+        } else {
+            (void) std::strtoll(s, &end, 10);
+        }
+        return end != s;
+    }
+    else {
+        return true;
+    }
+}
+
+//-------------------------------------------------------------------
+/**
+ * @brief specialization for optionals (requires C++17):
+ *        only engaged, if there is a value that can be converted
+ */
+template<class T>
+class map_arg_to<std::optional<T>>
+{
+public:
+    map_arg_to(std::optional<T>& target): t_{std::addressof(target)} {}
+
+    void operator () (const char* s) const {
+        if(t_ && s && is_convertible_arg<T>(s)) *t_ = detail::make<T>::from(s);
+    }
+
+private:
+    std::optional<T>* t_;
+};
+
+//-------------------------------------------------------------------
+/**
+ * @brief specialization for optional vectors: append element
+ */
+template<class T>
+class map_arg_to<std::optional<std::vector<T>>>
+{
+public:
+    map_arg_to(std::optional<std::vector<T>>& target):
+        t_{std::addressof(target)}
+    {}
+
+    void operator () (const char* s) const {
+        if(!t_ || !s) return;
+        if(!*t_) t_->emplace();
+        map_arg_to<std::vector<T>>{**t_}(s);
+    }
+
+private:
+    std::optional<std::vector<T>>* t_;
+};
+#endif
+
+
 } // namespace detail
 
 
@@ -763,6 +841,46 @@ has_prefix(const std::basic_string<C,T,A>& subject,
 {
     if(prefix.size() > subject.size()) return false;
     return subject.compare(0, prefix.size(), prefix) == 0;
+}
+
+
+/*************************************************************************//**
+ *
+ * @brief converts ASCII letters to lower case;
+ *        all other characters are left unchanged regardless of the locale
+ *
+ *****************************************************************************/
+template<class C>
+inline C
+ascii_lower(C c) noexcept
+{
+    return (c >= C('A') && c <= C('Z')) ? C(c - C('A') + C('a')) : c;
+}
+
+//-------------------------------------------------------------------
+template<class C, class T, class A>
+inline std::basic_string<C,T,A>
+ascii_lower(std::basic_string<C,T,A> s)
+{
+    for(auto& c : s) c = ascii_lower(c);
+    return s;
+}
+
+
+/*************************************************************************//**
+ *
+ * @brief returns true, if the 'prefix' argument is a prefix of the
+ *        'subject' argument; ignores the case of ASCII letters
+ *
+ *****************************************************************************/
+template<class C, class T, class A>
+inline bool
+has_prefix_nocase(const std::basic_string<C,T,A>& subject,
+                  const std::basic_string<C,T,A>& prefix)
+{
+    return prefix.size() <= subject.size() &&
+        std::equal(prefix.begin(), prefix.end(), subject.begin(),
+            [](C a, C b) { return ascii_lower(a) == ascii_lower(b); });
 }
 
 
@@ -1984,6 +2102,66 @@ public:
 
 
     //---------------------------------------------------------------
+    /** @brief returns if flags are matched case-insensitively */
+    bool
+    nocase() const noexcept {
+        return nocase_;
+    }
+
+    /** @brief determines if the case of ASCII letters is ignored when
+     *         matching flags; has no effect on value parameters
+     */
+    parameter&
+    nocase(bool yes) noexcept {
+        nocase_ = yes;
+        return *this;
+    }
+
+
+    //---------------------------------------------------------------
+    /** @brief returns the minimum number of arguments that have to match,
+     *         if there is any match at all */
+    int
+    repeat_min() const noexcept {
+        return repeatable() ? minRepeat_ : 1;
+    }
+
+    /** @brief returns the maximum number of arguments that can match */
+    int
+    repeat_max() const noexcept {
+        return repeatable() ? maxRepeat_ : (std::min)(maxRepeat_, 1);
+    }
+
+    /** @brief returns true, if there is no upper limit for the number of
+     *         arguments that can match */
+    bool
+    repeat_unlimited() const noexcept {
+        return repeat_max() == (std::numeric_limits<int>::max)();
+    }
+
+    /** @brief determines the exact number of arguments that have to match;
+     *         an optional parameter can still be left out entirely */
+    parameter&
+    repeat(int n) noexcept {
+        return repeat(n, n);
+    }
+
+    /** @brief determines how many arguments have to match at least and
+     *         can match at most;
+     *         an optional parameter can still be left out entirely;
+     *         a minimum of 0 makes the parameter optional */
+    parameter&
+    repeat(int min, int max) noexcept {
+        if(min > max) std::swap(min, max);
+        if(min < 1) required_ = false;
+        minRepeat_ = min < 1 ? 1 : min;
+        maxRepeat_ = max < 0 ? 0 : max;
+        repeatable(max > 1);
+        return *this;
+    }
+
+
+    //---------------------------------------------------------------
     /** @brief returns parameter label;
      *         will be used for documentation, if flags are empty
      */
@@ -2024,6 +2202,8 @@ public:
         else {
             //empty flags are not allowed
             if(arg.empty()) return subrange{};
+
+            if(nocase_) return longest_prefix_match_nocase(arg);
 
             if(std::find(flags_.begin(), flags_.end(), arg) != flags_.end()) {
                 return subrange{0,arg.size()};
@@ -2124,6 +2304,16 @@ public:
 
 private:
     //---------------------------------------------------------------
+    subrange longest_prefix_match_nocase(const arg_string& arg) const
+    {
+        arg_string::size_type n = 0;
+        for(const auto& f : flags_) {
+            if(f.size() > n && str::has_prefix_nocase(arg, f)) n = f.size();
+        }
+        return n > 0 ? subrange{0,n} : subrange{};
+    }
+
+    //---------------------------------------------------------------
     void add_flags(arg_string str) {
         //empty flags are not allowed
         str::remove_ws(str);
@@ -2148,10 +2338,47 @@ private:
     arg_list flags_;
     match_function matcher_;
     doc_string label_;
+    int minRepeat_ = 1;
+    int maxRepeat_ = (std::numeric_limits<int>::max)();
     bool required_ = false;
     bool greedy_ = false;
+    bool nocase_ = false;
 };
 
+
+
+
+/*************************************************************************//**
+ *
+ * @brief helpers (NOT FOR DIRECT USE IN CLIENT CODE!)
+ *        no interface guarantees; might be changed or removed in the future
+ *
+ *****************************************************************************/
+namespace detail {
+
+/** @brief exact number or range (min,max) of matching arguments */
+struct repeat_range
+{
+    explicit repeat_range(int n) noexcept : min{n}, max{n} {}
+
+    template<std::size_t n>
+    explicit repeat_range(const int (&range)[n]) noexcept :
+        min{range[0]}, max{range[n-1]}
+    {
+        static_assert(n == 2, "range must have the form {min,max}");
+    }
+
+    int min;
+    int max;
+};
+
+inline parameter
+with_count(repeat_range count, parameter p)
+{
+    return p.repeat(count.min, count.max);
+}
+
+} // namespace detail
 
 
 
@@ -2228,6 +2455,10 @@ value(Filter&& filter, doc_string label, Targets&&... tgts)
         .required(true).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'values' instead */
+template<std::size_t n, class... Args>
+parameter value(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2256,6 +2487,26 @@ values(Filter&& filter, doc_string label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(true).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: values(3, "label", ...) = exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+values(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        values(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: values({2,5}, "label", ...) = 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+values(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        values(std::forward<Args>(args)...));
 }
 
 
@@ -2288,6 +2539,10 @@ opt_value(Filter&& filter, doc_string label, Targets&&... tgts)
         .required(false).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'opt_values' instead */
+template<std::size_t n, class... Args>
+parameter opt_value(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2318,6 +2573,26 @@ opt_values(Filter&& filter, doc_string label, Targets&&... tgts)
         .required(false).blocking(true).repeatable(true);
 }
 
+/** @brief limits number of matches: opt_values(3, "label", ...) = none or exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+opt_values(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        opt_values(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: opt_values({2,5}, "label", ...) = none or 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+opt_values(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        opt_values(std::forward<Args>(args)...));
+}
+
 
 
 /*************************************************************************//**
@@ -2336,6 +2611,10 @@ word(const doc_string& label, Targets&&... tgts)
         .required(true).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'words' instead */
+template<std::size_t n, class... Args>
+parameter word(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2352,6 +2631,26 @@ words(const doc_string& label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(true).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: words(3, "label", ...) = exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+words(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        words(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: words({2,5}, "label", ...) = 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+words(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        words(std::forward<Args>(args)...));
 }
 
 
@@ -2372,6 +2671,10 @@ opt_word(const doc_string& label, Targets&&... tgts)
         .required(false).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'opt_words' instead */
+template<std::size_t n, class... Args>
+parameter opt_word(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2388,6 +2691,26 @@ opt_words(const doc_string& label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(false).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: opt_words(3, "label", ...) = none or exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+opt_words(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        opt_words(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: opt_words({2,5}, "label", ...) = none or 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+opt_words(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        opt_words(std::forward<Args>(args)...));
 }
 
 
@@ -2408,6 +2731,10 @@ number(const doc_string& label, Targets&&... tgts)
         .required(true).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'numbers' instead */
+template<std::size_t n, class... Args>
+parameter number(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2424,6 +2751,26 @@ numbers(const doc_string& label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(true).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: numbers(3, "label", ...) = exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+numbers(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        numbers(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: numbers({2,5}, "label", ...) = 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+numbers(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        numbers(std::forward<Args>(args)...));
 }
 
 
@@ -2444,6 +2791,10 @@ opt_number(const doc_string& label, Targets&&... tgts)
         .required(false).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'opt_numbers' instead */
+template<std::size_t n, class... Args>
+parameter opt_number(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2460,6 +2811,26 @@ opt_numbers(const doc_string& label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(false).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: opt_numbers(3, "label", ...) = none or exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+opt_numbers(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        opt_numbers(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: opt_numbers({2,5}, "label", ...) = none or 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+opt_numbers(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        opt_numbers(std::forward<Args>(args)...));
 }
 
 
@@ -2480,6 +2851,10 @@ integer(const doc_string& label, Targets&&... tgts)
         .required(true).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'integers' instead */
+template<std::size_t n, class... Args>
+parameter integer(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2496,6 +2871,26 @@ integers(const doc_string& label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(true).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: integers(3, "label", ...) = exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+integers(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        integers(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: integers({2,5}, "label", ...) = 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+integers(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        integers(std::forward<Args>(args)...));
 }
 
 
@@ -2516,6 +2911,10 @@ opt_integer(const doc_string& label, Targets&&... tgts)
         .required(false).blocking(true).repeatable(false);
 }
 
+/** @brief {2,5} must not be mistaken for a label; use 'opt_integers' instead */
+template<std::size_t n, class... Args>
+parameter opt_integer(const int (&range)[n], Args&&... args) = delete;
+
 
 
 /*************************************************************************//**
@@ -2532,6 +2931,26 @@ opt_integers(const doc_string& label, Targets&&... tgts)
         .label(label)
         .target(std::forward<Targets>(tgts)...)
         .required(false).blocking(true).repeatable(true);
+}
+
+/** @brief limits number of matches: opt_integers(3, "label", ...) = none or exactly 3 */
+template<class Int, class Arg, class... Args, class = typename std::enable_if<
+    std::is_integral<Int>::value &&
+    !std::is_arithmetic<typename std::decay<Arg>::type>::value>::type>
+inline parameter
+opt_integers(Int count, Arg&& arg, Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{int(count)},
+        opt_integers(std::forward<Arg>(arg), std::forward<Args>(args)...));
+}
+
+/** @brief limits number of matches: opt_integers({2,5}, "label", ...) = none or 2 to 5 */
+template<std::size_t n, class... Args>
+inline parameter
+opt_integers(const int (&range)[n], Args&&... args)
+{
+    return detail::with_count(detail::repeat_range{range},
+        opt_integers(std::forward<Args>(args)...));
 }
 
 
@@ -3443,17 +3862,17 @@ public:
      *         prefix of any other flag (identical flags will be ignored) */
     bool flags_are_prefix_free() const
     {
-        const auto fs = all_flags();
+        //(flag, true if case-insensitive)
+        std::vector<std::pair<arg_string,bool>> fs;
+        gather_flags_with_case(children_, fs);
 
-        using std::begin; using std::end;
-        for(auto i = begin(fs), e = end(fs); i != e; ++i) {
-            if(!i->empty()) {
-                for(auto j = i+1; j != e; ++j) {
-                    if(!j->empty() && *i != *j) {
-                        if(i->find(*j) == 0) return false;
-                        if(j->find(*i) == 0) return false;
-                    }
-                }
+        for(auto i = fs.begin(), e = fs.end(); i != e; ++i) {
+            for(auto j = i+1; j != e; ++j) {
+                const bool nocase = i->second || j->second;
+                const auto a = nocase ? str::ascii_lower(i->first) : i->first;
+                const auto b = nocase ? str::ascii_lower(j->first) : j->first;
+                if(!a.empty() && !b.empty() && a != b &&
+                   (str::has_prefix(a,b) || str::has_prefix(b,a))) return false;
             }
         }
 
@@ -3485,6 +3904,22 @@ private:
                 using std::begin;
                 using std::end;
                 if(!pf.empty()) all.insert(end(all), begin(pf), end(pf));
+            }
+        }
+    }
+    //---------------------------------------------------------------
+    static void
+    gather_flags_with_case(const children_store& nodes,
+                           std::vector<std::pair<arg_string,bool>>& all)
+    {
+        for(const auto& p : nodes) {
+            if(p.is_group()) {
+                gather_flags_with_case(p.as_group().children_, all);
+            }
+            else {
+                for(const auto& f : p.as_param().flags()) {
+                    all.emplace_back(f, p.as_param().nocase());
+                }
             }
         }
     }
@@ -4129,6 +4564,9 @@ public:
         //positional = must be matched at its position within the parent group
         bool blocking = false;
         bool repeatable = false;
+        //parameters: number of arguments that have to/can match
+        int minRepeat = 1;
+        int maxRepeat = 1;
         bool exclusive = false;
         bool inRepeatGroup = false;
         //at least one argument must match, even if nothing else in it matched
@@ -4188,6 +4626,8 @@ private:
             auto& n = nodes_.back();
             n.blocking = param->blocking();
             n.repeatable = param->repeatable();
+            n.minRepeat = param->repeat_min();
+            n.maxRepeat = param->repeat_max();
             n.needed = param->required();
             n.catchAll = param->flags().empty() && !param->blocking() &&
                          !param->required() && param->repeatable();
@@ -4254,6 +4694,9 @@ struct parser_state
         int pos = -1;
         //at least one parameter in here was matched (in current repeat cycle)
         bool hit = false;
+        //parameters: number of matches in current repeat cycle;
+        //not increased further, if that wouldn't make any difference
+        int count = 0;
         //optional positional parameter was left out
         bool skipped = false;
         //sequence or repeatable positional parameter was left
@@ -4264,8 +4707,8 @@ struct parser_state
         arg_index lastArg = 0;
 
         bool same_position(const node_state& o) const noexcept {
-            return pos == o.pos && hit == o.hit && skipped == o.skipped &&
-                   closed == o.closed;
+            return pos == o.pos && hit == o.hit && count == o.count &&
+                   skipped == o.skipped && closed == o.closed;
         }
     };
 
@@ -4344,7 +4787,8 @@ public:
 
         bool bad_repeat() const noexcept {
             if(!param()) return false;
-            return repeat_ > 0 && !param()->repeatable() && !inRepeatGroup_;
+            return repeat_ > 0 && !inRepeatGroup_ &&
+                   repeat_ >= std::size_t(param()->repeat_max());
         }
 
         bool any_error() const noexcept {
@@ -4510,7 +4954,8 @@ private:
         if(!fresh && s[n].closed && node.blocking) return;
 
         if(node.param) {
-            if(hit && !node.repeatable) {
+            if(node.maxRepeat < 1) return;
+            if(!fresh && is_exhausted(s, n)) {
                 if(node.blocking || node.inRepeatGroup) return;
                 violation = forbidden; //bad repeat
             }
@@ -4645,7 +5090,10 @@ private:
         if(!ns.hit && !node.needed) return false;
 
         if(node.param) {
-            if(ns.hit) return false;
+            if(ns.hit) {
+                if(ns.count >= node.minRepeat) return false;
+                after = ns.lastArg;
+            }
             if(out) out->push_back(missing_param{n, after});
             return true;
         }
@@ -4766,7 +5214,7 @@ private:
         e.index = index_;
         e.arg = arg;
         find_conflicts(s, c.node, e);
-        if(e.conflict || (s[c.node].hit && !nodes_[c.node].repeatable) ||
+        if(e.conflict || is_exhausted(s, c.node) ||
            (c.restart >= 0 && !nodes_[c.restart].repeatable))
         {
             ++s.errors;
@@ -4781,8 +5229,20 @@ private:
             const auto p = nodes_[child].parent;
             if(p >= 0) advance(s, p, nodes_[child].position);
         }
+        const auto& node = nodes_[c.node];
+        const bool unlimited = node.param->repeat_unlimited();
+        auto& count = s[c.node].count;
+        if(count < (unlimited ? node.minRepeat : node.maxRepeat)) ++count;
+
         s.lastMatch = c.node;
         return s;
+    }
+
+    /** @brief true, if parameter must not match again in this repeat cycle */
+    bool is_exhausted(const state& s, int n) const
+    {
+        return s[n].hit && !nodes_[n].param->repeat_unlimited() &&
+               s[n].count >= nodes_[n].maxRepeat;
     }
 
     //-----------------------------------------------------
@@ -5079,7 +5539,9 @@ private:
                 add_state(next, std::move(after));
                 return true;
             }
-            if(!prefix.empty() && !str::has_prefix(rest, prefix)) {
+            const bool nocase = nodes_[m.cand.node].param->nocase();
+            if(!prefix.empty() && !(nocase ? str::has_prefix_nocase(rest, prefix)
+                                           : str::has_prefix(rest, prefix))) {
                 rest.insert(0, prefix);
             }
             if(join(after, g, root, flags, rest, prefix, t, steps, next)) return true;
@@ -5400,7 +5862,14 @@ sanitize_args(arg_list& args, const group& cli)
 
     if(args.empty()) return;
 
-    const auto flags = cli.all_flags();
+    const auto is_flag = [&cli](const arg_string& arg) {
+        bool found = false;
+        for_all_params(cli, [&](const parameter& p) {
+            found = found || (!p.flags().empty() && !arg.empty() &&
+                              p.match(arg).length() == arg.size());
+        });
+        return found;
+    };
 
     for(auto i = begin(args)+1; i != end(args); ++i) {
         if(i->size() > 1 &&
@@ -5425,8 +5894,7 @@ sanitize_args(arg_list& args, const group& cli)
             if(fstDigit == prv.end()) continue;
 
             //digits must directly follow a flag
-            if(std::find(flags.begin(), flags.end(),
-                arg_string(prv.begin(), fstDigit)) == flags.end()) continue;
+            if(!is_flag(arg_string(prv.begin(), fstDigit))) continue;
 
             //prepend digits from previous arg
             i->insert(begin(*i), fstDigit, end(prv));
@@ -5555,12 +6023,20 @@ parse(InputIterator first, InputIterator last, const group& cli)
  *
  *****************************************************************************/
 inline parsing_result
-parse(const int argc, char* argv[], const group& cli, arg_index offset = 1)
+parse(const int argc, const char* const argv[], const group& cli,
+      arg_index offset = 1)
 {
     arg_list args;
     if(offset < argc) args.assign(argv+offset, argv+argc);
     detail::sanitize_args(args, cli);
     return detail::parse_and_execute(args, cli, offset);
+}
+
+//-------------------------------------------------------------------
+inline parsing_result
+parse(const int argc, char* argv[], const group& cli, arg_index offset = 1)
+{
+    return parse(argc, static_cast<const char* const*>(argv), cli, offset);
 }
 
 
@@ -5886,6 +6362,22 @@ public:
     }
     int alternatives_min_split_size() const noexcept { return groupSplitSize_; }
 
+    /** @brief determines if optional parameters and groups should be
+     *         left out of usage lines */
+    doc_formatting& hide_optional_in_usage(bool yes = true) {
+        hideOptional_ = yes;
+        return *this;
+    }
+    bool hide_optional_in_usage() const noexcept { return hideOptional_; }
+
+    /** @brief determines if parameter documentation entries with the same
+     *         flags/label and the same docstring should be printed only once */
+    doc_formatting& hide_duplicates_in_doc(bool yes = true) {
+        hideDuplicates_ = yes;
+        return *this;
+    }
+    bool hide_duplicates_in_doc() const noexcept { return hideDuplicates_; }
+
     /** @brief determines whether to ignore new line characters in docstrings
      */
     doc_formatting& ignore_newline_chars(bool yes = true) {
@@ -5929,6 +6421,8 @@ private:
     bool splitTopAlt_ = true;
     bool mergeAltCommonPfx_ = false;
     bool mergeJoinableCommonPfx_ = true;
+    bool hideOptional_ = false;
+    bool hideDuplicates_ = false;
     bool ignoreNewlines_ = false;
 };
 
@@ -6266,6 +6760,34 @@ private:
 };
 
 
+
+/*************************************************************************//**
+ *
+ * @brief adds the repeat count of a parameter to its label:
+ *        exactly 3: "<x> <x> <x>",  2 to 5: "<x>{2,5}",  any number: "<x>..."
+ *
+ *****************************************************************************/
+inline doc_string
+repeated_label(const doc_string& label, const parameter& p,
+               const doc_formatting& fmt)
+{
+    const int min = p.repeat_min();
+    const int max = p.repeat_max();
+    if(max < 2) return label;
+
+    if(min == max) {
+        auto all = label;
+        for(int i = 1; i < max; ++i) all += fmt.param_separator() + label;
+        return all;
+    }
+    if(p.repeat_unlimited()) {
+        if(min < 2) return fmt.repeat_prefix() + label + fmt.repeat_postfix();
+        return label + "{" + std::to_string(min) + ",}";
+    }
+    return label + "{" + std::to_string(min) + "," + std::to_string(max) + "}";
+}
+
+
 }
 
 
@@ -6371,6 +6893,11 @@ private:
         cur.level = cur.pos.level();
         cur.outermost = &cli_;
 
+        //nothing to print except for the prefix
+        if(fmt_.hide_optional_in_usage() && !is_visible(cli_, false)) {
+            cur.pos.invalidate();
+        }
+
         write(fos, cur, prefix_);
     }
 
@@ -6413,7 +6940,7 @@ private:
 
         do {
             if(buf.tellp() > initPos) cur.linestart = false;
-            if(!has_label(*cur.pos)) {
+            if(!is_visible(*cur.pos, cur.pos.parent())) {
                 cur.pos.next_sibling();
                 check_end_group(buf, cur);
                 continue;
@@ -6492,7 +7019,11 @@ private:
                     write(buf, cur, pfx);
                     if(buf.tellp() > int(pfx.size())) {
                         os << buf.str();
-                        if(i < group.size()-1) {
+                        const auto next = group.begin() +
+                            group::const_iterator::difference_type(i+1);
+                        if(std::any_of(next, group.end(),
+                            [&](const pattern& p) { return is_visible(p, group); }))
+                        {
                             if(cur.line > 0) {
                                 os << string(static_cast<string::size_type>(
                                     (std::max)(0, fmt_.line_spacing())), '\n');
@@ -6541,14 +7072,42 @@ private:
      * @brief returns false, if there is nothing to print
      *
      *******************************************************************/
-    bool has_label(const pattern& p) const
+    bool is_visible(const pattern& p, const group& parent) const
     {
-        if(p.is_param()) {
-            return !p.as_param().flags().empty() ||
-                   !p.as_param().label().empty() || !fmt_.empty_label().empty();
+        if(p.is_group()) return is_visible(p.as_group(), parent.exclusive());
+
+        const auto& param = p.as_param();
+        if(param.repeat_max() < 1) return false;
+        if(param.flags().empty() && param.label().empty() &&
+           fmt_.empty_label().empty()) return false;
+
+        if(!fmt_.hide_optional_in_usage() || param.required()) return true;
+
+        //alternatives and the leading flag of a sequence like [-n <times>]
+        //are only optional as part of the surrounding group
+        return parent.exclusive() ||
+               (&p == &parent.front() && detail::is_option_led(parent));
+    }
+
+    //-----------------------------------------------------
+    bool is_visible(const group& g, bool isAlternative) const
+    {
+        if(fmt_.hide_optional_in_usage() && !isAlternative) {
+            if(detail::is_option_led(g)) return false;
+            if(g.exclusive() &&
+               std::all_of(g.begin(), g.end(), detail::is_optional)) return false;
         }
-        return std::any_of(p.as_group().begin(), p.as_group().end(),
-            [this](const pattern& c) { return has_label(c); });
+        return std::any_of(g.begin(), g.end(),
+            [&](const pattern& c) { return is_visible(c, g); });
+    }
+
+    //-----------------------------------------------------
+    /** @brief returns number of children that will be printed */
+    group::size_type visible_count(const group& g) const
+    {
+        if(!fmt_.hide_optional_in_usage()) return g.size();
+        return group::size_type(std::count_if(g.begin(), g.end(),
+            [&](const pattern& c) { return is_visible(c, g); }));
     }
 
 
@@ -6570,16 +7129,14 @@ private:
         const bool showopt = !cur.is_alternative() && !p.required()
             && !startsOptionalSequence && !outermost;
 
-        const bool showrep = p.repeatable() && !outermost;
+        const bool showrep = p.repeatable();
 
         //optional positional values: "[<values>...]"
-        const bool repInside = showopt && p.blocking() && p.flags().empty();
+        const bool repInside = showopt &&
+            ((p.blocking() && p.flags().empty()) ||
+             p.repeat_min() == p.repeat_max());
 
         string lbl;
-
-        if(showrep && !repInside) lbl += fmt_.repeat_prefix();
-        if(showopt) lbl += fmt_.optional_prefix();
-        if(showrep && repInside) lbl += fmt_.repeat_prefix();
 
         const auto& flags = p.flags();
         if(!flags.empty()) {
@@ -6616,9 +7173,9 @@ private:
              }
         }
 
-        if(showrep && repInside) lbl += fmt_.repeat_postfix();
-        if(showopt) lbl += fmt_.optional_postfix();
-        if(showrep && !repInside) lbl += fmt_.repeat_postfix();
+        if(showrep && repInside) lbl = detail::repeated_label(lbl, p, fmt_);
+        if(showopt) lbl = fmt_.optional_prefix() + lbl + fmt_.optional_postfix();
+        if(showrep && !repInside) lbl = detail::repeated_label(lbl, p, fmt_);
 
         return lbl;
     }
@@ -6656,7 +7213,7 @@ private:
             lbl += pfx + fmt_.alternatives_prefix();
             bool first = true;
             for(const auto& p : g) {
-                if(p.is_param()) {
+                if(is_visible(p, g)) {
                     if(first)
                         first = false;
                     else
@@ -6683,7 +7240,7 @@ private:
                 if(showOpt) lbl += fmt_.optional_prefix();
                 lbl += pfx;
                 for(const auto& p : g) {
-                    if(p.is_param())
+                    if(is_visible(p, g))
                         lbl += p.as_param().flags().front().substr(n);
                 }
                 if(showOpt) lbl += fmt_.optional_postfix();
@@ -6760,7 +7317,7 @@ private:
             prefix  = fmt_.optional_prefix();
             postfix = fmt_.optional_postfix();
         }
-        else if(group.size() > 1 && cur.is_alternative() &&
+        else if(visible_count(group) > 1 && cur.is_alternative() &&
                 &group != cur.outermost)
         {
             prefix  = fmt_.group_prefix();
@@ -6838,6 +7395,7 @@ public:
         //labels for documented groups
         usgFmt_.max_flags_per_param_in_usage(
             usgFmt_.max_flags_per_param_in_doc());
+        usgFmt_.hide_optional_in_usage(false);
     }
 
     documentation(const group& cli, filter_function filter) :
@@ -6871,6 +7429,9 @@ private:
     filter_function filter_;
     enum class paragraph { param, group };
 
+    /** @brief (label, docstring) of all entries that were already printed */
+    using entries = std::vector<std::pair<string,string>>;
+
 
     /***************************************************************//**
      *
@@ -6885,7 +7446,8 @@ private:
         fos.hanging_indent(0);
         fos.paragraph_spacing(0);
         fos.ignore_newline_chars(fmt_.ignore_newline_chars());
-        print_doc(fos, cli_);
+        entries printed;
+        print_doc(fos, cli_, 0, printed);
      }
 
 
@@ -6896,14 +7458,14 @@ private:
      *******************************************************************/
     template<class OStream>
     void print_doc(detail::formatting_ostream<OStream>& os,
-                   const group& cli, int indentLvl = 0) const
+                   const group& cli, int indentLvl, entries& printed) const
     {
         if(cli.empty()) return;
 
         //if group itself doesn't have docstring
         if(cli.doc().empty()) {
             for(const auto& p : cli) {
-                print_doc(os, p, indentLvl);
+                print_doc(os, p, indentLvl, printed);
             }
         }
         else { //group itself does have docstring
@@ -6911,23 +7473,42 @@ private:
 
             if(anyDocInside) { //group docstring as title, then child entries
                 if(std::none_of(cli.begin(), cli.end(),
-                    [this](const pattern& p){ return is_printed(p); })) return;
+                    [&](const pattern& p){ return is_printed(p, printed); })) return;
 
                 handle_spacing(os, paragraph::group, indentLvl);
                 os << cli.doc();
                 for(const auto& p : cli) {
-                    print_doc(os, p, indentLvl + 1);
+                    print_doc(os, p, indentLvl + 1, printed);
                 }
             }
             else { //group label first then group docstring
-                auto lbl = usage_lines(cli, usgFmt_)
-                           .ommit_outermost_group_surrounders(true).str();
+                const auto lbl = group_label(cli);
+                if(!is_new(lbl, cli.doc(), printed)) return;
 
-                str::trim(lbl);
                 handle_spacing(os, paragraph::param, indentLvl);
                 print_entry(os, lbl, cli.doc());
+                printed.emplace_back(lbl, cli.doc());
             }
         }
+    }
+
+    //-----------------------------------------------------
+    string group_label(const group& g) const
+    {
+        auto lbl = usage_lines(g, usgFmt_)
+                   .ommit_outermost_group_surrounders(true).str();
+        str::trim(lbl);
+        return lbl;
+    }
+
+    //-----------------------------------------------------
+    /** @brief returns false, if entry should not be printed (again) */
+    bool is_new(const string& label, const string& docstr,
+                const entries& printed) const
+    {
+        return !fmt_.hide_duplicates_in_doc() ||
+            std::find(printed.begin(), printed.end(),
+                      entries::value_type{label, docstr}) == printed.end();
     }
 
 
@@ -6944,13 +7525,21 @@ private:
     }
 
     /** @brief returns true, if there will be any output */
-    bool is_printed(const pattern& p) const
+    bool is_printed(const pattern& p, const entries& printed) const
     {
-        if(p.is_param()) return filter_(p.as_param());
+        if(p.is_param()) return is_printed(p.as_param(), printed);
         const auto& g = p.as_group();
-        if(!g.doc().empty() && std::none_of(g.begin(), g.end(), any_doc)) return true;
+        if(!g.doc().empty() && std::none_of(g.begin(), g.end(), any_doc)) {
+            return is_new(group_label(g), g.doc(), printed);
+        }
         return std::any_of(g.begin(), g.end(),
-            [this](const pattern& c) { return is_printed(c); });
+            [&](const pattern& c) { return is_printed(c, printed); });
+    }
+
+    bool is_printed(const parameter& p, const entries& printed) const
+    {
+        return p.repeat_max() > 0 && filter_(p) &&
+               is_new(param_label(p, fmt_), p.doc(), printed);
     }
 
 
@@ -6961,17 +7550,19 @@ private:
      *******************************************************************/
     template<class OStream>
     void print_doc(detail::formatting_ostream<OStream>& os,
-                   const pattern& ptrn, int indentLvl) const
+                   const pattern& ptrn, int indentLvl, entries& printed) const
     {
         if(ptrn.is_group()) {
-            print_doc(os, ptrn.as_group(), indentLvl);
+            print_doc(os, ptrn.as_group(), indentLvl, printed);
         }
         else {
             const auto& p = ptrn.as_param();
-            if(!filter_(p)) return;
+            if(!is_printed(p, printed)) return;
 
             handle_spacing(os, paragraph::param, indentLvl);
-            print_entry(os, param_label(p, fmt_), p.doc());
+            const auto lbl = param_label(p, fmt_);
+            print_entry(os, lbl, p.doc());
+            printed.emplace_back(lbl, p.doc());
         }
     }
 
@@ -7042,8 +7633,6 @@ private:
     {
         doc_string lbl;
 
-        if(param.repeatable()) lbl += fmt.repeat_prefix();
-
         const auto& flags = param.flags();
         if(!flags.empty()) {
             lbl += flags[0];
@@ -7064,9 +7653,7 @@ private:
             lbl += fmt.label_postfix();
         }
 
-        if(param.repeatable()) lbl += fmt.repeat_postfix();
-
-        return lbl;
+        return param.repeatable() ? detail::repeated_label(lbl, param, fmt) : lbl;
     }
 
 };
@@ -7301,7 +7888,14 @@ void print(OStream& os, const parameter& p)
     if(p.blocking()) os << '~';
     if(!p.required()) os << '[';
     os << doc_label(p);
-    if(p.repeatable()) os << "...";
+    if(p.repeat_unlimited() && p.repeat_min() < 2) {
+        os << "...";
+    }
+    else if(p.repeatable()) {
+        os << '{' << p.repeat_min() << ',';
+        if(!p.repeat_unlimited()) os << p.repeat_max();
+        os << '}';
+    }
     if(!p.required()) os << "]";
 }
 

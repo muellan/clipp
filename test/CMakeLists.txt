@@ -35,6 +35,7 @@ add_executable(clipp_tests
   blocking_test08.cpp
   blocking_test09.cpp
   blocking_test10.cpp
+  doc_options_test.cpp
   documentation_test.cpp
   empty_args_test.cpp
   flag_affixes_test.cpp
@@ -50,12 +51,16 @@ add_executable(clipp_tests
   joined_sequence_test.cpp
   mixed_params_test.cpp
   nesting_test.cpp
+  nocase_test.cpp
+  optional_test.cpp
   options_test.cpp
+  parse_overloads_test.cpp
   parsing_result_test.cpp
   positional_values_test.cpp
   prefix_free_test.cpp
   prefix_test.cpp
   regressions_test.cpp
+  repeat_count_test.cpp
   repeatability_test.cpp
   repeatable_alternatives_test.cpp
   required_params_test1.cpp

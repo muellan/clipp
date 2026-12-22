@@ -156,6 +156,10 @@ int main(int argc, char* argv[]) {
 | ` exe -l <lines>... `      | ` required("-l") & values("lines", ids) `
 | ` exe -l [<lines>...] `    | ` required("-l") & opt_values("lines", ids) `
 | ` exe (-l <lines>)... `    | ` repeatable( required("-l") & value("lines", ids) ) `
+| ` exe <x> <x> <x> `        | ` values(3, "x", ids) `
+| ` exe <x>{2,5} `           | ` values({2,5}, "x", ids) `
+| ` exe [-l <x> <x>] `       | ` option("-l") & values(2, "x", ids) `
+| ` exe [<x> <x>] `          | ` opt_values(2, "x", ids) `
 | ` exe fetch [-a] `         | ` command("fetch").set(k,1), option("-a").set(a) `
 | ` exe init \| fetch [-a] ` | ` command("init").set(k,0) \| (command("fetch").set(k,1), option("-a").set(a)) `
 | ` exe [-a\|-b]  `          | ` option("-a").set(a) \| option("-b").set(b) `
@@ -217,7 +221,7 @@ auto r1 = required("-f", "--file").set(f);
 auto r2 = parameter{"-f", "--file"}.required(true).set(f);
 ```
  - a required parameter has to match at least one command line argument 
- - a repeatable parameter can match any number of arguments
+ - a repeatable parameter can match any number of arguments, unless its [number of repeats is limited](#fixed-number-of-repeats)
  - non-positional (=non-blocking) parameters can match arguments in any order
  - a positional (blocking) parameter has to appear at its specified position:
    - if it is required, nothing after it can match until it has matched
@@ -227,6 +231,21 @@ auto r2 = parameter{"-f", "--file"}.required(true).set(f);
  - all value parameters are positional
 
 For example, `( command("a"), opt_value("n"), option("-e") )` matches `a`, `a 12`, `a -e` and `a 12 -e`, but not `a -e 12`.
+
+##### [Fixed Number of Values](#fixed-number-of-repeats)
+```cpp
+vector<int> ids;
+auto cli = (
+    integers(3, "id", ids),        // exactly 3 values
+    integers({2,5}, "id", ids),    // at least 2 and at most 5 values
+    opt_integers(3, "id", ids)     // either none or exactly 3 values
+);
+```
+
+##### [Case-Insensitive Flags](#case-insensitive-flags)
+```cpp
+option("-abcd").nocase(true)       // matches "-abcd", "-AbCd", "-ABCD", ...
+```
 
 ##### [Flags + Values](#options-with-values)
 If you want parameters to be matched in sequence, you can tie them together using either ```operator &``` or the grouping function ```in_sequence```:
@@ -369,6 +388,8 @@ settings cmdline_settings(int argc, char* argv[]) {
 Note that the target must either be:
  - a fundamental type (```int, long int, float, double, ...```)
  - a type that is convertible from ```const char*```
+ - a ```std::vector``` of such types
+ - a [```std::optional```](#optional-targets) of such types (requires C++17)
  - a callable entity: function, function object / lambda
    that either has an empty parameter list or exactly one parameter that is
    convertible from ```const char*```
@@ -428,7 +449,7 @@ cout << make_man_page(cli, "progname", fmt) << '\n';
 ```
 
 
-#### (Error) Event Handlers ([see here](#error-handling), [and here](#per-parameter-parsing-report))
+#### (Error) Event Handlers ([see here](#basic-error-handling), [and here](#parsing))
 Each parameter can have event handler functions attached to it. These are invoked once for each argument that is mapped to the parameter (or once per missing event):
 ```cpp
 string file = "default.txt";
@@ -529,13 +550,16 @@ The repository folder "examples" contains code for most of the following example
 - [options](#options)
 - [coding styles](#coding-styles)
 - [flag strings](#flag-strings)
+- [case-insensitive flags](#case-insensitive-flags)
 - [groups](#grouping)
 - [positional values](#required-positional-values)
 - [options with values](#options-with-values)
 - [options with multiple values](#options-with-multiple-values)
 - [required flags](#required-flags)
 - [repeatable parameters](#repeatable-parameters)
+- [fixed number of repeats](#fixed-number-of-repeats)
 - [actions](#actions)
+- [std::optional targets](#optional-targets)
 - [joinable flags](#joinable-flags)
 - [alternatives](#alternatives)
 - [commands](#commands)
@@ -550,6 +574,7 @@ The repository folder "examples" contains code for most of the following example
 - [basic error handling](#basic-error-handling)
 - [parsing](#parsing)
 - [documentation generation](#documentation-generation)
+- [compact documentation](#compact-documentation)
 - [documentation filtering](#documentation-filtering)
 
 
@@ -704,6 +729,34 @@ auto cli = ( /* your command line interface here */ );
 assert(cli.flags_are_prefix_free());
 ```
 Note that identical flags will not trigger an error.
+If at least one of two flags is [case-insensitive](#case-insensitive-flags), they are compared without regard to case.
+
+
+
+### Case-Insensitive Flags
+By default, flags are case-sensitive. This can be changed for each parameter:
+```cpp
+bool a = false, b = false;
+
+auto cli = (
+    option("-abcd").nocase(true).set(a),  // matches "-abcd", "-AbCd", "-ABCD", ...
+    option("-efgh").set(b)                // matches only "-efgh"
+);
+
+option("-abcd").nocase(false);            // default: case-sensitive
+option("-abcd").nocase();                 // returns if parameter is case-insensitive
+```
+
+If you want an entire interface to be case-insensitive:
+```cpp
+for_all_params(cli, [](parameter& p) { p.nocase(true); });
+```
+
+- Works for all kinds of parameters with flags (options, commands, required flags) including [joinable flags](#joinable-flags). It doesn't affect value parameters.
+- Only the case of the ASCII letters ```A```-```Z``` is ignored. This doesn't depend on the locale, so ```ä``` and ```Ä``` are always different.
+- Actions get the argument as it was typed, and the documentation shows the flags as they were defined.
+- Make sure that flags don't collide: if there is a case-insensitive ```-v``` and also a ```-V``` in the same interface, both will match ```-V```.
+
 
 
 ### Grouping
@@ -994,6 +1047,57 @@ Now both the option ```--ignore``` *and* the value parameter ```value``` are rep
 
 
 
+### Fixed Number of Repeats
+```man
+SYNOPSIS
+        fixed_repeats <origin> <origin> <origin> [-w <weight>{2,5}] [-c [<channel> <channel> <channel>]]
+
+OPTIONS
+        <origin> <origin> <origin>
+                    exactly 3 origins
+
+        -w, --weights <weight>{2,5}
+                    2 to 5 weights
+
+        -c, --color <channel> <channel> <channel>
+                    none or 3 color channels
+```
+
+```cpp
+vector<string> origins;
+vector<double> weights;
+vector<int> color;
+auto cli = (
+    values(3, "origin", origins)                                  % "exactly 3 origins",
+    (option("-w", "--weights") & numbers({2,5}, "weight", weights)) % "2 to 5 weights",
+    (option("-c", "--color") & opt_integers(3, "channel", color)) % "none or 3 color channels"
+);
+```
+
+All factories for repeatable values (```values```, ```words```, ```numbers```, ```integers``` and their ```opt_``` variants) accept either an exact number or a range ```{min,max}``` as first argument. A [filter](#value-filters) can be given after that:
+```cpp
+values(3, match::prefix_not("-"), "file", files)
+```
+
+- Too few values are an error (```missing```).
+- Once the maximum is reached, additional arguments go to the next parameter that can match them. If there isn't any, they are an error.
+- Optional parameters (```opt_values```, ...) can be left out entirely. If there is any value at all, the given number applies.
+- A minimum of 0 makes a parameter optional, i.e., ```values({0,5}, ...)``` is the same as ```opt_values({1,5}, ...)```.
+- Inside of repeatable groups the number applies to each repeat cycle.
+
+Any parameter can be limited with ```parameter::repeat```:
+```cpp
+option("-v").repeat(1,3)           // "-v" can be given up to 3 times
+option("-v").repeat(2)             // if given, "-v" must occur exactly 2 times
+
+auto p = values({2,5}, "x");
+p.repeat_min();                    // 2
+p.repeat_max();                    // 5
+p.repeat_unlimited();              // false
+```
+
+
+
 ### Actions
 Actions are executed if a parameter matched an argument string in the command line arguments list. Actions are defined using the following member functions or operators:
 
@@ -1005,6 +1109,7 @@ Actions are executed if a parameter matched an argument string in the command li
     - A ```bool``` target is set to true if the flag/value is present and **left unchanged otherwise**.
     - A target object of fundamental type ```T``` (```int```, ```long```, ```float```, ```double```, ...) will be assigned the result of converting the argument string to type ```T```.
     - Targets of type ```std::vector<T>``` are appended with a value for each matched argument string. Note that ```T``` must either be (explicitly) convertible from ```const char*``` or a fundamental type.
+    - Targets of type ```std::optional<T>``` are only engaged if there is a value (see [here](#optional-targets)); requires C++17.
 
 - ```operator <<``` or ```operator >>``` assign arg strings to lvalues or call callable entities. Which kind of action will be performed is automatically determined through overload resolution.
 
@@ -1052,6 +1157,33 @@ auto cli = (                           //INFORMAL description
                     >> [](const char* s) { cout << "found flag " << s << '\n'; };
 );
 ```
+
+
+
+### Optional Targets
+Targets of type ```std::optional``` make it possible to tell whether a value was given or not. This requires at least C++17.
+```cpp
+struct arg_values {
+    std::optional<int> pid;
+} values;
+
+auto cli = ( option("--pid") & opt_integer("PID", values.pid) );
+
+parse(argc, argv, cli);
+
+if(values.pid) cout << "pid: " << *values.pid << '\n';
+```
+
+| arguments         | parsing | ```values.pid``` |
+| ----------------- | ------- | ---------------- |
+|                   | ok      | empty            |
+| ```--pid```       | ok      | empty            |
+| ```--pid 12```    | ok      | 12               |
+| ```--pid abc```   | error   | empty            |
+
+- Optionals behave like all other targets: they are set, if their own argument is fine, even if there is an error somewhere else in the command line. So check the parsing result first.
+- An optional number is also left untouched, if a parameter accepts arguments that aren't numbers at all, e.g., ```value("PID", values.pid)``` with the argument ```abc```.
+- ```option("-a").set(opt, 5)``` and targets of type ```std::optional<std::vector<T>>``` are supported as well.
 
 
 
@@ -1886,7 +2018,7 @@ auto cli = (
     option("-f", "--force") % "overwrite existing file"
 );
 
-//excludes argv[0]
+//excludes argv[0]; argv can be either 'char**' or 'const char**'
 parse(argc, argv, cli);
 
 //if you want to include argv[0]
@@ -2079,6 +2211,8 @@ auto fmt = doc_formatting{}
     .alternatives_min_split_size(3)            //min. # of parameters for separate usage line
     .merge_alternative_flags_with_common_prefix(false)  //-ab(cdxy|xy) instead of -abcdxy|-abxy
     .merge_joinable_with_common_prefix(true)   //-abc instead of -a -b -c
+    .hide_optional_in_usage(false)             //leave out optional parameters in usage lines
+    .hide_duplicates_in_doc(false)             //print entries with same flags and same docstring only once
     .ignore_newline_chars(false)               //ignore '\n' in docstrings
     ;
 
@@ -2090,6 +2224,48 @@ cout << make_man_page(cli, "progname", fmt)
         .prepend_section("DESCRIPTION", "This program lets you format text.")
         .append_section("LICENSE", "GPLv3");
 ```
+
+
+
+### Compact Documentation
+If options are used by several commands, they appear in each usage line and more than once in the detailed documentation. Two formatting options (both are off by default) make the output more compact:
+```cpp
+auto common = (
+    (option("-o", "--out") & value("outfile", out)) % "output file",
+    option("-v", "--verbose").set(verbose)          % "show detailed output"
+);
+
+auto cli = (
+    ( command("pack"),   value("file", file) % "input file", common,
+      option("-f", "--force").set(force) % "overwrite existing files" ) |
+    ( command("unpack"), value("file", file) % "input file", common )
+);
+
+auto fmt = doc_formatting{}
+    .hide_optional_in_usage(true)   //only show what is required
+    .hide_duplicates_in_doc(true);  //describe shared options only once
+
+cout << make_man_page(cli, "archive", fmt) << '\n';
+```
+
+```man
+SYNOPSIS
+        archive pack <file>
+        archive unpack <file>
+
+OPTIONS
+        <file>      input file
+        -o, --out <outfile>
+                    output file
+
+        -v, --verbose
+                    show detailed output
+
+        -f, --force overwrite existing files
+```
+
+- ```hide_optional_in_usage``` leaves out everything that would be surrounded by ```[ ]```. Optional parameters that are an alternative to something required, like ```--help``` in ```(make|--help)```, are still shown.
+- ```hide_duplicates_in_doc``` only affects the detailed documentation. Two entries are duplicates, if both their label (all flags) and their docstring are the same. Only the first one is printed. The titles of groups without any remaining entries are left out, too.
 
 
 

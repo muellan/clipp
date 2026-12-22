@@ -82,7 +82,7 @@ TEST_CASE("documentation of various interfaces", "[documentation]")
          "\n"
          "   -c~--compress                             compress results\n"
          "\n"
-         "   ^(^-i~--ignore^)^%<line>                  lines to be ignored");
+         "   ^(^-i~--ignore^)^%,,,<line>...            lines to be ignored");
 
     test(fmt, (
             option("-r", "--recursive") % "recurse into subdirectories",
