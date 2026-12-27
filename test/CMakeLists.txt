@@ -49,6 +49,7 @@ add_executable(clipp_tests
   joined_params_test1.cpp
   joined_params_test2.cpp
   joined_sequence_test.cpp
+  large_interface_test.cpp
   mixed_params_test.cpp
   nesting_test.cpp
   nocase_test.cpp

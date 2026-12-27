@@ -1,7 +1,7 @@
 /*****************************************************************************
  *  ___  _    _   ___ ___
  * |  _|| |  | | | _ \ _ \   CLIPP - command line interfaces for modern C++
- * | |_ | |_ | | |  _/  _/   version 1.5.0
+ * | |_ | |_ | | |  _/  _/   version 1.5.1
  * |___||___||_| |_| |_|     https://github.com/muellan/clipp
  *
  * Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -35,6 +35,7 @@
 #include <string>
 #include <cstdlib>
 #include <cstddef>
+#include <cstdint>
 #include <cctype>
 #include <memory>
 #include <vector>
@@ -4042,40 +4043,42 @@ void for_all_params(const group& g, Action&& action)
  * @brief makes a group of parameters and/or groups
  *
  *****************************************************************************/
+//members like push_back or scoped return a reference to the group itself
+//=> 'move' avoids copying the entire group in each operator call
 inline group
 operator , (parameter a, parameter b)
 {
-    return group{std::move(a), std::move(b)}.scoped(false);
+    return std::move(group{std::move(a), std::move(b)}.scoped(false));
 }
 
 //---------------------------------------------------------
 inline group
 operator , (parameter a, group b)
 {
-    return !b.scoped() && !b.blocking() && !b.exclusive() && !b.repeatable()
+    return std::move(!b.scoped() && !b.blocking() && !b.exclusive() && !b.repeatable()
         && !b.joinable() && (b.doc().empty() || b.doc() == a.doc())
        ? b.push_front(std::move(a))
-       : group{std::move(a), std::move(b)}.scoped(false);
+       : group{std::move(a), std::move(b)}.scoped(false));
 }
 
 //---------------------------------------------------------
 inline group
 operator , (group a, parameter b)
 {
-    return !a.scoped() && !a.blocking() && !a.exclusive() && !a.repeatable()
+    return std::move(!a.scoped() && !a.blocking() && !a.exclusive() && !a.repeatable()
         && !a.joinable() && (a.doc().empty() || a.doc() == b.doc())
        ? a.push_back(std::move(b))
-       : group{std::move(a), std::move(b)}.scoped(false);
+       : group{std::move(a), std::move(b)}.scoped(false));
 }
 
 //---------------------------------------------------------
 inline group
 operator , (group a, group b)
 {
-    return !a.scoped() && !a.blocking() && !a.exclusive() && !a.repeatable()
+    return std::move(!a.scoped() && !a.blocking() && !a.exclusive() && !a.repeatable()
         && !a.joinable() && (a.doc().empty() || a.doc() == b.doc())
        ? a.push_back(std::move(b))
-       : group{std::move(a), std::move(b)}.scoped(false);
+       : group{std::move(a), std::move(b)}.scoped(false));
 }
 
 
@@ -4089,7 +4092,7 @@ template<class Param, class... Params>
 inline group
 one_of(Param param, Params... params)
 {
-    return group{std::move(param), std::move(params)...}.exclusive(true);
+    return std::move(group{std::move(param), std::move(params)...}.exclusive(true));
 }
 
 
@@ -4101,39 +4104,39 @@ one_of(Param param, Params... params)
 inline group
 operator | (parameter a, parameter b)
 {
-    return group{std::move(a), std::move(b)}.scoped(false).exclusive(true);
+    return std::move(group{std::move(a), std::move(b)}.scoped(false).exclusive(true));
 }
 
 //-------------------------------------------------------------------
 inline group
 operator | (parameter a, group b)
 {
-    return !b.scoped() && b.exclusive() && !b.repeatable() && !b.joinable()
+    return std::move(!b.scoped() && b.exclusive() && !b.repeatable() && !b.joinable()
         && a.blocking() == b.blocking()
         && (b.doc().empty() || b.doc() == a.doc())
         ? b.push_front(std::move(a))
-        : group{std::move(a), std::move(b)}.scoped(false).exclusive(true);
+        : group{std::move(a), std::move(b)}.scoped(false).exclusive(true));
 }
 
 //-------------------------------------------------------------------
 inline group
 operator | (group a, parameter b)
 {
-    return !a.scoped() && a.exclusive() && !a.repeatable() && !a.joinable()
+    return std::move(!a.scoped() && a.exclusive() && !a.repeatable() && !a.joinable()
         && a.blocking() == b.blocking()
         && (a.doc().empty() || a.doc() == b.doc())
         ? a.push_back(std::move(b))
-        : group{std::move(a), std::move(b)}.scoped(false).exclusive(true);
+        : group{std::move(a), std::move(b)}.scoped(false).exclusive(true));
 }
 
 inline group
 operator | (group a, group b)
 {
-    return !a.scoped() && a.exclusive() && !a.repeatable() && !a.joinable()
+    return std::move(!a.scoped() && a.exclusive() && !a.repeatable() && !a.joinable()
         && a.blocking() == b.blocking()
         && (a.doc().empty() || a.doc() == b.doc())
         ? a.push_back(std::move(b))
-        : group{std::move(a), std::move(b)}.scoped(false).exclusive(true);
+        : group{std::move(a), std::move(b)}.scoped(false).exclusive(true));
 }
 
 
@@ -4167,7 +4170,7 @@ inline group
 in_sequence(Param param, Params... params)
 {
     detail::set_blocking(true, param, params...);
-    return group{std::move(param), std::move(params)...}.scoped(true);
+    return std::move(group{std::move(param), std::move(params)...}.scoped(true));
 }
 
 
@@ -4181,7 +4184,7 @@ operator & (parameter a, parameter b)
 {
     a.blocking(true);
     b.blocking(true);
-    return group{std::move(a), std::move(b)}.scoped(true);
+    return std::move(group{std::move(a), std::move(b)}.scoped(true));
 }
 
 //---------------------------------------------------------
@@ -4190,7 +4193,7 @@ operator & (parameter a, group b)
 {
     a.blocking(true);
     b.blocking(true);
-    return group{std::move(a), std::move(b)}.scoped(true);
+    return std::move(group{std::move(a), std::move(b)}.scoped(true));
 }
 
 //---------------------------------------------------------
@@ -4201,11 +4204,11 @@ operator & (group a, parameter b)
     if(a.all_blocking() && !a.exclusive() && !a.repeatable() && !a.joinable()
         && (a.doc().empty() || a.doc() == b.doc()))
     {
-        return a.push_back(std::move(b));
+        return std::move(a.push_back(std::move(b)));
     }
     else {
         a.blocking(true);
-        return group{std::move(a), std::move(b)}.scoped(true);
+        return std::move(group{std::move(a), std::move(b)}.scoped(true));
     }
 }
 
@@ -4216,11 +4219,11 @@ operator & (group a, group b)
     if(a.all_blocking() && !a.exclusive() && !a.repeatable()
         && !a.joinable() && (a.doc().empty() || a.doc() == b.doc()))
     {
-        return a.push_back(std::move(b));
+        return std::move(a.push_back(std::move(b)));
     }
     else {
         a.blocking(true);
-        return group{std::move(a), std::move(b)}.scoped(true);
+        return std::move(group{std::move(a), std::move(b)}.scoped(true));
     }
 }
 
@@ -4234,7 +4237,7 @@ operator & (group a, group b)
  *****************************************************************************/
 inline group
 joinable(group g) {
-    return g.joinable(true);
+    return std::move(g.joinable(true));
 }
 
 //-------------------------------------------------------------------
@@ -4242,22 +4245,22 @@ template<class... Params>
 inline group
 joinable(parameter param, Params... params)
 {
-    return group{std::move(param), std::move(params)...}.joinable(true);
+    return std::move(group{std::move(param), std::move(params)...}.joinable(true));
 }
 
 template<class P2, class... Ps>
 inline group
 joinable(group p1, P2 p2, Ps... ps)
 {
-    return group{std::move(p1), std::move(p2), std::move(ps)...}.joinable(true);
+    return std::move(group{std::move(p1), std::move(p2), std::move(ps)...}.joinable(true));
 }
 
 template<class Param, class... Params>
 inline group
 joinable(doc_string docstr, Param param, Params... params)
 {
-    return group{std::move(param), std::move(params)...}
-                .joinable(true).doc(std::move(docstr));
+    return std::move(group{std::move(param), std::move(params)...}
+                .joinable(true).doc(std::move(docstr)));
 }
 
 
@@ -4269,7 +4272,7 @@ joinable(doc_string docstr, Param param, Params... params)
  *****************************************************************************/
 inline parameter
 repeatable(parameter p) {
-    return p.repeatable(true);
+    return std::move(p.repeatable(true));
 }
 
 /*************************************************************************//**
@@ -4279,7 +4282,7 @@ repeatable(parameter p) {
  *****************************************************************************/
 inline group
 repeatable(group g) {
-    return g.repeatable(true);
+    return std::move(g.repeatable(true));
 }
 
 
@@ -4297,16 +4300,16 @@ template<class P2, class... Ps>
 inline group
 repeatable(parameter p1, P2 p2, Ps... ps)
 {
-    return group{std::move(p1), std::move(p2),
-                 std::move(ps)...}.repeatable(true);
+    return std::move(group{std::move(p1), std::move(p2),
+                 std::move(ps)...}.repeatable(true));
 }
 
 template<class P2, class... Ps>
 inline group
 repeatable(group p1, P2 p2, Ps... ps)
 {
-    return group{std::move(p1), std::move(p2),
-                 std::move(ps)...}.repeatable(true);
+    return std::move(group{std::move(p1), std::move(p2),
+                 std::move(ps)...}.repeatable(true));
 }
 
 
@@ -4318,12 +4321,12 @@ repeatable(group p1, P2 p2, Ps... ps)
  *****************************************************************************/
 inline parameter
 greedy(parameter p) {
-    return p.greedy(true);
+    return std::move(p.greedy(true));
 }
 
 inline parameter
 operator ! (parameter p) {
-    return greedy(p);
+    return greedy(std::move(p));
 }
 
 
@@ -4580,10 +4583,19 @@ public:
         bool catchAll = false;
         //part of a joinable group
         bool joinable = false;
+        //contains value parameters that can match if nothing else in
+        //here has matched before
+        bool offersValues = false;
+        //position of the next sibling (or this node itself) that has to
+        //match before anything behind it can match
+        int nextBarrier = 0;
     };
 
     explicit
-    cli_nodes(const group& root) { add(nullptr, nullptr, &root, -1, 0, false); }
+    cli_nodes(const group& root) {
+        add(nullptr, nullptr, &root, -1, 0, false);
+        index_flags();
+    }
 
     const node& operator [] (index_t i) const { return nodes_[std::size_t(i)]; }
 
@@ -4602,7 +4614,103 @@ public:
         return (*this)[a].depth;
     }
 
+    /** @brief child of 'ancestor' that contains (or is) node 'n' */
+    index_t child_towards(index_t ancestor, index_t n) const {
+        while((*this)[n].parent != ancestor) n = (*this)[n].parent;
+        return n;
+    }
+
+    /** @brief indices of all joinable groups */
+    const std::vector<index_t>& joinable_groups() const noexcept {
+        return joinableGroups_;
+    }
+
+    /** @brief indices of all parameters without flags */
+    const std::vector<index_t>& values() const noexcept { return values_; }
+
+    bool any_greedy() const noexcept { return anyGreedy_; }
+
+    /** @brief true, if there are required positional parameters */
+    bool any_barrier() const noexcept { return anyBarrier_; }
+
+    /** @brief indices of all parameters with a flag that is a prefix of 'arg'
+     *         in ascending order */
+    std::vector<index_t> flags_matching(const arg_string& arg) const
+    {
+        std::vector<index_t> found;
+        if(flags_.empty()) return found;
+
+        auto hash = hash_seed();
+        const auto n = (std::min)(arg.size(), longestFlag_);
+        for(arg_string::size_type i = 0; i < n; ++i) {
+            hash = extended_hash(hash, arg[i]);
+            for(int f = buckets_[bucket(hash)]; f >= 0;
+                f = flags_[std::size_t(f)].next)
+            {
+                const auto& flag = flags_[std::size_t(f)];
+                if(flag.hash == hash && flag.length == i+1 &&
+                   (*this)[flag.node].param->match(arg)) found.push_back(flag.node);
+            }
+        }
+        //parameters can have several matching flags
+        if(!std::is_sorted(found.begin(), found.end())) {
+            std::sort(found.begin(), found.end());
+        }
+        found.erase(std::unique(found.begin(), found.end()), found.end());
+        return found;
+    }
+
 private:
+    //-----------------------------------------------------
+    // Hashes can be extended character by character, so that all flags that
+    // are a prefix of an argument can be found in one pass over the argument.
+    // Upper and lower case letters have the same hash (=> 'nocase').
+    //-----------------------------------------------------
+    using hash_t = std::uint_least32_t;
+
+    struct flag_entry {
+        hash_t hash;
+        index_t node;
+        arg_string::size_type length;
+        int next;  //next flag in same bucket or -1
+    };
+
+    static hash_t hash_seed() noexcept { return 2166136261u; }
+
+    static hash_t extended_hash(hash_t h, arg_string::value_type c) noexcept {
+        return ((h ^ static_cast<unsigned char>(str::ascii_lower(c)))
+                * 16777619u) & 0xFFFFFFFFu;
+    }
+
+    std::size_t bucket(hash_t h) const noexcept {
+        return std::size_t(h ^ (h >> 15)) & (buckets_.size() - 1);
+    }
+
+    void index_flags()
+    {
+        for(index_t n = 0; n < size(); ++n) {
+            const auto p = (*this)[n].param;
+            if(!p) continue;
+            for(const auto& f : p->flags()) {
+                auto hash = hash_seed();
+                for(auto c : f) hash = extended_hash(hash, c);
+                flags_.push_back(flag_entry{hash, n, f.size(), -1});
+                longestFlag_ = (std::max)(longestFlag_, f.size());
+            }
+        }
+        //number of buckets must be a power of 2
+        std::size_t n = 8;
+        while(n < 2 * flags_.size()) n *= 2;
+        buckets_.assign(n, -1);
+        //flags within a bucket are in ascending order
+        for(auto i = int(flags_.size()) - 1; i >= 0; --i) {
+            auto& f = flags_[std::size_t(i)];
+            auto& first = buckets_[bucket(f.hash)];
+            f.next = first;
+            first = i;
+        }
+    }
+
     //-----------------------------------------------------
     index_t add(const pattern* ptr, const parameter* param, const group* grp,
                 index_t parent, int position, bool inRepeatGroup)
@@ -4631,9 +4739,17 @@ private:
             n.needed = param->required();
             n.catchAll = param->flags().empty() && !param->blocking() &&
                          !param->required() && param->repeatable();
+            if(param->flags().empty()) {
+                values_.push_back(idx);
+                n.offersValues = n.maxRepeat > 0;
+            }
+            if(param->greedy()) anyGreedy_ = true;
+            if(n.blocking && n.needed) anyBarrier_ = true;
         }
         else {
+            if(grp->joinable()) joinableGroups_.push_back(idx);
             std::vector<index_t> children;
+            children.reserve(grp->size());
             for(const auto& c : *grp) {
                 children.push_back(add(&c,
                     c.is_param() ? &c.as_param() : nullptr,
@@ -4675,9 +4791,36 @@ private:
                 n.blocking = true;
             }
         }
+
+        int barrier = int(n.children.size());
+        for(int i = barrier - 1; i >= 0; --i) {
+            auto& c = nodes_[std::size_t(n.children[std::size_t(i)])];
+            if(c.blocking && c.needed) barrier = i;
+            c.nextBarrier = barrier;
+        }
+
+        const auto offersValues = [this](index_t c) { return (*this)[c].offersValues; };
+        if(n.exclusive) {
+            n.offersValues = std::any_of(first, last, offersValues);
+        }
+        else if(n.optionLed) {
+            n.offersValues = offersValues(*first);
+        }
+        else {
+            n.offersValues = std::any_of(first,
+                barrier < int(n.children.size()) ? first + barrier + 1 : last,
+                offersValues);
+        }
     }
 
     std::vector<node> nodes_;
+    std::vector<index_t> values_;
+    std::vector<index_t> joinableGroups_;
+    std::vector<flag_entry> flags_;
+    std::vector<int> buckets_;
+    arg_string::size_type longestFlag_ = 0;
+    bool anyGreedy_ = false;
+    bool anyBarrier_ = false;
 };
 
 
@@ -4686,10 +4829,14 @@ private:
  *
  * @brief one possible interpretation of all arguments processed so far
  *
+ * @details only stores nodes that were affected by any argument;
+ *          that makes copying and comparing cheap, even for large interfaces
+ *
  *****************************************************************************/
 struct parser_state
 {
     struct node_state {
+        int node = -1;
         //sequence: last matched positional child, alternatives: chosen child
         int pos = -1;
         //at least one parameter in here was matched (in current repeat cycle)
@@ -4707,28 +4854,147 @@ struct parser_state
         arg_index lastArg = 0;
 
         bool same_position(const node_state& o) const noexcept {
-            return pos == o.pos && hit == o.hit && count == o.count &&
-                   skipped == o.skipped && closed == o.closed;
+            return node == o.node && pos == o.pos && hit == o.hit &&
+                   count == o.count && skipped == o.skipped && closed == o.closed;
         }
     };
 
-    std::vector<node_state> nodes;
+    using node_states = std::vector<node_state>;
+    using const_iterator = node_states::const_iterator;
+
+    node_states nodes;   //affected nodes in ascending order
     int lastEvent = -1;  //last element of event chain
     int lastMatch = 0;   //node that was matched most recently
     int errors = 0;
     bool stuck = false;  //required positional parameter can't be matched
 
-    const node_state& operator [] (int i) const { return nodes[std::size_t(i)]; }
-          node_state& operator [] (int i)       { return nodes[std::size_t(i)]; }
+    /** @brief position of first affected node with index >= n */
+    const_iterator lower_bound(int n) const {
+        return std::lower_bound(nodes.begin(), nodes.end(), n,
+            [](const node_state& s, int i) { return s.node < i; });
+    }
+
+    /** @brief read access to state of node 'n' */
+    const node_state& operator [] (int n) const {
+        const auto it = lower_bound(n);
+        return it != nodes.end() && it->node == n ? *it : unaffected();
+    }
+
+    /** @brief write access to state of node 'n'; invalidates references */
+    node_state& at(int n) {
+        const auto it = nodes.begin() + (lower_bound(n) - nodes.cbegin());
+        if(it != nodes.end() && it->node == n) return *it;
+        node_state s;
+        s.node = n;
+        return *nodes.insert(it, s);
+    }
+
+    /** @brief resets nodes in index range [first,last) */
+    void reset(int first, int last) {
+        nodes.erase(nodes.begin() + (lower_bound(first) - nodes.cbegin()),
+                    nodes.begin() + (lower_bound(last) - nodes.cbegin()));
+    }
+
+    static const node_state& unaffected() {
+        static const node_state s{};
+        return s;
+    }
 
     bool equivalent(const parser_state& o) const {
         return errors == o.errors && stuck == o.stuck &&
-            lastMatch == o.lastMatch &&
+            lastMatch == o.lastMatch && nodes.size() == o.nodes.size() &&
             std::equal(nodes.begin(), nodes.end(), o.nodes.begin(),
                 [](const node_state& a, const node_state& b) {
                     return a.same_position(b);
                 });
     }
+
+    /** @brief equivalent states have the same hash */
+    std::size_t hash() const noexcept {
+        auto h = std::size_t(lastMatch) * 31u + std::size_t(errors);
+        for(const auto& n : nodes) {
+            const auto x = (std::size_t(n.node) * 31u + std::size_t(n.pos + 1)) * 31u +
+                           std::size_t(n.count) * 8u + (n.hit ? 4u : 0u) +
+                           (n.skipped ? 2u : 0u) + (n.closed ? 1u : 0u);
+            h = (h ^ x) * 16777619u;
+            h ^= h >> 15;
+        }
+        return h;
+    }
+};
+
+
+
+/*************************************************************************//**
+ *
+ * @brief sequence of parser states without equivalent ones
+ *
+ *****************************************************************************/
+class parser_states
+{
+public:
+    using const_iterator = std::vector<parser_state>::const_iterator;
+
+    /** @brief appends state, if there is no equivalent one */
+    bool insert(parser_state s) {
+        const auto h = s.hash();
+        if(find(s, h) >= 0) return false;
+        states_.push_back(std::move(s));
+        hashes_.push_back(h);
+        next_.push_back(-1);
+        if(states_.size() > buckets_.size()) {
+            rehash();
+        } else {
+            link(int(states_.size()) - 1);
+        }
+        return true;
+    }
+
+    bool contains(const parser_state& s) const {
+        return !states_.empty() && find(s, s.hash()) >= 0;
+    }
+
+    bool empty() const noexcept { return states_.empty(); }
+    std::size_t size() const noexcept { return states_.size(); }
+
+    const parser_state& operator [] (std::size_t i) const { return states_[i]; }
+    const parser_state& front() const { return states_.front(); }
+
+    const_iterator begin() const noexcept { return states_.begin(); }
+    const_iterator end() const noexcept { return states_.end(); }
+
+    /** @brief gives up all states */
+    std::vector<parser_state> release() { return std::move(states_); }
+
+private:
+    int find(const parser_state& s, std::size_t h) const {
+        if(buckets_.empty()) return -1;
+        auto i = buckets_[h & (buckets_.size() - 1)];
+        while(i >= 0 && !(hashes_[std::size_t(i)] == h &&
+                          states_[std::size_t(i)].equivalent(s)))
+        {
+            i = next_[std::size_t(i)];
+        }
+        return i;
+    }
+
+    void link(int i) {
+        auto& first = buckets_[hashes_[std::size_t(i)] & (buckets_.size() - 1)];
+        next_[std::size_t(i)] = first;
+        first = i;
+    }
+
+    void rehash() {
+        //number of buckets must be a power of 2
+        const auto n = buckets_.empty() ? std::size_t(4) : 4 * buckets_.size();
+        buckets_.assign(n, -1);
+        for(int i = 0; i < int(states_.size()); ++i) link(i);
+    }
+
+    std::vector<parser_state> states_;
+    std::vector<std::size_t> hashes_;
+    std::vector<int> next_;     //next state in same bucket or -1
+    std::vector<int> buckets_;  //first state in bucket or -1
 };
 
 } //namespace detail
@@ -4837,10 +5103,9 @@ public:
     parser(const group& root, arg_index offset = 0):
         nodes_{root}, events_{}, states_{},
         index_{offset-1}, firstIndex_{offset-1}, eaten_{0},
-        args_{}, argsValid_{true}
+        joinPrefixes_{}, args_{}, argsValid_{true}
     {
         states_.emplace_back();
-        states_.back().nodes.resize(std::size_t(nodes_.size()));
     }
 
 
@@ -4852,10 +5117,12 @@ public:
         ++index_;
         argsValid_ = false;
 
-        if(try_match(arg)) return true;
+        const auto flags = nodes_.flags_matching(arg);
+        if(try_match(arg, flags)) return true;
 
+        blocked_joined joined;
         for(auto& s : states_) {
-            if(!try_match_blocked(s, arg)) add_nomatch(s, arg);
+            if(!try_match_blocked(s, arg, flags, joined)) add_nomatch(s, arg);
         }
         return false;
     }
@@ -4905,7 +5172,7 @@ public:
 private:
     //---------------------------------------------------------------
     using state = detail::parser_state;
-    using states = std::vector<state>;
+    using states = detail::parser_states;
 
     /** @brief something that happened during parsing;
      *         each state refers to the last element of a chain of events */
@@ -4925,6 +5192,7 @@ private:
         int node;
         int restart;    //repeat group that has to start a new cycle or -1
         int violation;  //reachable, but only with an error; 0 if clean
+        int closeness;  //depth of common ancestor with last match
     };
     using candidates = std::vector<candidate>;
 
@@ -4943,40 +5211,70 @@ private:
     // selection of reachable parameters
     //---------------------------------------------------------------
 
-    /** @brief gathers all parameters in subtree 'n' that can match next */
-    void gather(const state& s, int n, bool fresh, int restart, int violation,
-                candidates& out) const
+    using node_list = std::vector<int>;
+
+    /** @brief determines which of the reachable parameters are of interest;
+     *         allows to skip most parts of large interfaces */
+    struct selection {
+        const node_list* flags;  //parameters with flags; nullptr: all
+        bool values;             //parameters without flags
+        int maxViolation;
+        int first;               //range of nodes
+        int last;
+        bool onlyFirst;          //stop after first parameter
+
+        bool done(const candidates& found) const noexcept {
+            return onlyFirst && !found.empty();
+        }
+
+        bool contains(int from, int to) const noexcept {
+            return from < last && to > first;
+        }
+    };
+
+    selection select(const node_list& flags, bool values, int maxViolation) const {
+        return selection{&flags, values, maxViolation, 0, nodes_.size(), false};
+    }
+
+    //-----------------------------------------------------
+    /** @brief gathers selected parameters in subtree 'n' that can match next */
+    void gather(const state& s, const selection& sel, int n, bool fresh,
+                int restart, int violation, candidates& out) const
     {
         const auto& node = nodes_[n];
-        const bool hit = !fresh && s[n].hit;
+        const auto& ns = fresh ? state::unaffected() : s[n];
 
-        if(!fresh && s[n].skipped) return;
-        if(!fresh && s[n].closed && node.blocking) return;
+        if(violation > sel.maxViolation) return;
+        if(ns.skipped) return;
+        if(ns.closed && node.blocking) return;
 
         if(node.param) {
             if(node.maxRepeat < 1) return;
-            if(!fresh && is_exhausted(s, n)) {
+            if(is_exhausted(ns, n)) {
                 if(node.blocking || node.inRepeatGroup) return;
                 violation = forbidden; //bad repeat
+                if(violation > sel.maxViolation) return;
             }
-            out.push_back(candidate{n, restart, violation});
+            out.push_back(candidate{n, restart, violation, 0});
             return;
         }
 
-        gather_children(s, n, fresh, restart, violation, out);
+        gather_children(s, sel, n, fresh, restart, violation, out);
 
-        if(hit) {
+        if(ns.hit && !sel.done(out)) {
             if(node.repeatable) {
-                gather_children(s, n, true, n,
+                gather_children(s, sel, n, true, n,
                                 worst(violation, is_incomplete(s, n)
                                                  ? incomplete : clean), out);
             }
             else if(n > 0 && node.strictSequence && !node.blocking &&
-                    !node.inRepeatGroup)
+                    !node.inRepeatGroup && sel.maxViolation >= forbidden)
             {
                 //only parameters that matched before can be a bad repeat
                 candidates again;
-                gather_children(s, n, true, n, forbidden, again);
+                auto all = sel;
+                all.onlyFirst = false;
+                gather_children(s, all, n, true, n, forbidden, again);
                 for(const auto& c : again) {
                     if(s[c.node].hit) out.push_back(c);
                 }
@@ -4985,46 +5283,88 @@ private:
     }
 
     //-----------------------------------------------------
-    void gather_children(const state& s, int n, bool fresh, int restart,
-                         int violation, candidates& out) const
+    void gather_children(const state& s, const selection& sel, int n, bool fresh,
+                         int restart, int violation, candidates& out) const
     {
         const auto& node = nodes_[n];
         if(node.children.empty()) return;
 
-        const bool hit = !fresh && s[n].hit;
-        const int pos = fresh ? -1 : s[n].pos;
+        const auto& ns = fresh ? state::unaffected() : s[n];
+        if(ns.closed) return;
 
-        if(!fresh && s[n].closed) return;
+        //range of children that can be reached
+        int first = 0;
+        int last = int(node.children.size());
 
         if(node.exclusive) {
-            for(auto c : node.children) {
-                const auto& child = nodes_[c];
-                if(!hit || child.position == pos) {
-                    gather(s, c, fresh, restart, violation, out);
+            if(ns.hit) {
+                const auto chosen = node.children[std::size_t(ns.pos)];
+                if(sel.maxViolation < forbidden || is_positional_match(s, chosen)) {
+                    first = ns.pos;
+                    last = first + 1;
                 }
-                else if(!child.blocking && !is_positional_match(s,
-                    node.children[std::size_t(pos)]))
-                { //conflicting alternative
-                    gather(s, c, fresh, restart, forbidden, out);
-                }
+            }
+        }
+        else if(node.optionLed && !ns.hit) {
+            last = 1;
+        }
+        else {
+            //nothing behind a required positional parameter
+            //can match until it has matched
+            if(ns.pos >= 0) {
+                first = ns.pos;
+                const auto c = node.children[std::size_t(first)];
+                if(nodes_[c].blocking && is_incomplete(s, c)) last = first + 1;
+            }
+            const auto next = ns.pos + 1;
+            if(next < last) {
+                const auto barrier =
+                    nodes_[node.children[std::size_t(next)]].nextBarrier;
+                if(barrier < last) last = barrier + 1;
+            }
+        }
+
+        const auto visit = [&](int c) {
+            const auto& child = nodes_[c];
+            //conflicting alternative
+            const bool conflict = node.exclusive && ns.hit &&
+                                  child.position != ns.pos;
+            if(conflict && child.blocking) return;
+            gather(s, sel, c, fresh, restart, conflict ? forbidden : violation, out);
+        };
+
+        if(sel.flags && !sel.values) {
+            //only visit children that contain selected parameters
+            auto i = std::lower_bound(sel.flags->begin(), sel.flags->end(),
+                (std::max)(sel.first, node.children[std::size_t(first)]));
+
+            while(i != sel.flags->end() && *i < node.end && *i < sel.last) {
+                const auto c = nodes_.child_towards(n, *i);
+                if(nodes_[c].position >= last) return;
+                visit(c);
+                i = std::lower_bound(i, sel.flags->end(), nodes_[c].end);
             }
             return;
         }
 
-        if(node.optionLed && !hit) {
-            gather(s, node.children.front(), fresh, restart, violation, out);
-            return;
-        }
+        auto affected = fresh ? s.nodes.end()
+                              : s.lower_bound(node.children[std::size_t(first)]);
+        auto flag = sel.flags ? sel.flags->begin() : node_list::const_iterator{};
 
-        for(auto i = std::size_t(pos < 0 ? 0 : pos); i < node.children.size(); ++i) {
-            const auto c = node.children[i];
-            gather(s, c, fresh, restart, violation, out);
-            if(nodes_[c].blocking) {
-                //nothing behind a required positional parameter
-                //can match until it has matched
-                const bool reached = int(i) == pos;
-                if(reached ? is_incomplete(s,c) : nodes_[c].needed) return;
+        for(int i = first; i < last; ++i) {
+            const auto c = node.children[std::size_t(i)];
+            const auto& child = nodes_[c];
+            if(!sel.contains(c, child.end)) continue;
+
+            if(sel.flags && !child.offersValues) {
+                while(affected != s.nodes.end() && affected->node < c) ++affected;
+                if(affected == s.nodes.end() || affected->node >= child.end) {
+                    flag = std::lower_bound(flag, sel.flags->end(), c);
+                    if(flag == sel.flags->end() || *flag >= child.end) continue;
+                }
             }
+            visit(c);
+            if(sel.done(out)) return;
         }
     }
 
@@ -5032,44 +5372,76 @@ private:
     static int worst(int a, int b) noexcept { return a > b ? a : b; }
 
     //-----------------------------------------------------
-    candidates reachable_params(const state& s, int root = 0) const
+    candidates reachable_params(const state& s, const selection& sel,
+                                int root = 0) const
     {
         candidates all;
         if(s.stuck) return all;
-        gather(s, root, false, -1, clean, all);
+        gather(s, sel, root, false, -1, clean, all);
+        if(all.empty()) return all;
 
-        for(auto& c : all) {
-            if(leaves_incomplete_sequence(s, c)) {
-                c.violation = worst(c.violation, incomplete);
-            }
-        }
+        mark_incomplete(s, all);
 
         //prefer parameters that are close to the last match
-        std::stable_sort(all.begin(), all.end(),
-            [&](const candidate& a, const candidate& b) {
-                return nodes_.common_depth(a.node, s.lastMatch) >
-                       nodes_.common_depth(b.node, s.lastMatch);
-            });
-
+        if(all.size() > 1) {
+            for(auto& c : all) {
+                c.closeness = nodes_.common_depth(c.node, s.lastMatch);
+            }
+            const auto closer = [](const candidate& a, const candidate& b) {
+                return a.closeness > b.closeness;
+            };
+            if(!std::is_sorted(all.begin(), all.end(), closer)) {
+                std::stable_sort(all.begin(), all.end(), closer);
+            }
+        }
         return all;
+    }
+
+    //-----------------------------------------------------
+    /** @brief the reachable parameter that is closest to the last match */
+    candidates closest_param(const state& s) const
+    {
+        candidates found;
+        if(s.stuck) return found;
+
+        //search in innermost group first
+        for(int g = s.lastMatch > 0 ? nodes_[s.lastMatch].parent : 0;
+            g >= 0 && found.empty(); g = nodes_[g].parent)
+        {
+            gather(s, selection{nullptr, true, forbidden, g, nodes_[g].end, true},
+                   0, false, -1, clean, found);
+        }
+        if(!found.empty()) {
+            found.erase(found.begin() + 1, found.end());
+            mark_incomplete(s, found);
+        }
+        return found;
+    }
+
+    //-----------------------------------------------------
+    /** @brief marks candidates that would leave an incomplete sequence */
+    void mark_incomplete(const state& s, candidates& all) const
+    {
+        for(const auto& ns : s.nodes) {
+            if(nodes_[ns.node].exclusive || ns.pos < 0 || ns.closed) continue;
+            bool checked = false;
+            for(auto& c : all) {
+                if(c.violation >= incomplete || !leaves_sequence(ns, c)) continue;
+                if(!checked && !is_incomplete(s, ns.node)) break;
+                checked = true;
+                c.violation = incomplete;
+            }
+        }
     }
 
     //-----------------------------------------------------
     /** @brief true, if sequence that was started must not be continued
      *         after matching candidate */
-    bool leaves_sequence(const state& s, int seq, const candidate& c) const
+    bool leaves_sequence(const state::node_state& seq, const candidate& c) const
     {
-        return !nodes_[seq].exclusive && s[seq].pos >= 0 && !s[seq].closed &&
-               !nodes_.is_inside(c.node, seq) &&
-               !(c.restart >= 0 && nodes_.is_inside(seq, c.restart));
-    }
-
-    bool leaves_incomplete_sequence(const state& s, const candidate& c) const
-    {
-        for(int n = 0; n < nodes_.size(); ++n) {
-            if(leaves_sequence(s, n, c) && is_incomplete(s, n)) return true;
-        }
-        return false;
+        return !nodes_[seq.node].exclusive && seq.pos >= 0 && !seq.closed &&
+               !nodes_.is_inside(c.node, seq.node) &&
+               !(c.restart >= 0 && nodes_.is_inside(seq.node, c.restart));
     }
 
 
@@ -5102,7 +5474,11 @@ private:
         if(ns.hit && n > 0) after = ns.lastArg;
 
         bool any = false;
+        auto affected = s.lower_bound(n + 1);
         for(auto c : node.children) {
+            while(affected != s.nodes.end() && affected->node < c) ++affected;
+            if(!nodes_[c].needed &&
+               (affected == s.nodes.end() || affected->node != c)) continue;
             if(node.exclusive && ns.hit && nodes_[c].position != ns.pos) continue;
             if(find_missing(s, c, after, out)) {
                 if(!out) return true;
@@ -5197,15 +5573,13 @@ private:
     {
         if(c.restart >= 0) {
             record_missing_in(s, c.restart);
-            for(int i = c.restart; i < nodes_[c.restart].end; ++i) {
-                s[i] = state::node_state{};
-            }
+            s.reset(c.restart, nodes_[c.restart].end);
         }
 
-        for(int n = 0; n < nodes_.size(); ++n) {
-            if(leaves_sequence(s, n, c)) {
-                record_missing_in(s, n);
-                s[n].closed = true;
+        for(auto& ns : s.nodes) {
+            if(leaves_sequence(ns, c)) {
+                record_missing_in(s, ns.node);
+                ns.closed = true;
             }
         }
 
@@ -5214,7 +5588,7 @@ private:
         e.index = index_;
         e.arg = arg;
         find_conflicts(s, c.node, e);
-        if(e.conflict || is_exhausted(s, c.node) ||
+        if(e.conflict || is_exhausted(s[c.node], c.node) ||
            (c.restart >= 0 && !nodes_[c.restart].repeatable))
         {
             ++s.errors;
@@ -5222,7 +5596,7 @@ private:
         record(s, std::move(e));
 
         for(int child = c.node; child >= 0; child = nodes_[child].parent) {
-            auto& cs = s[child];
+            auto& cs = s.at(child);
             if(!cs.hit) cs.firstEvent = s.lastEvent;
             cs.hit = true;
             cs.lastArg = index_;
@@ -5231,7 +5605,7 @@ private:
         }
         const auto& node = nodes_[c.node];
         const bool unlimited = node.param->repeat_unlimited();
-        auto& count = s[c.node].count;
+        auto& count = s.at(c.node).count;
         if(count < (unlimited ? node.minRepeat : node.maxRepeat)) ++count;
 
         s.lastMatch = c.node;
@@ -5239,10 +5613,10 @@ private:
     }
 
     /** @brief true, if parameter must not match again in this repeat cycle */
-    bool is_exhausted(const state& s, int n) const
+    bool is_exhausted(const state::node_state& ns, int n) const
     {
-        return s[n].hit && !nodes_[n].param->repeat_unlimited() &&
-               s[n].count >= nodes_[n].maxRepeat;
+        return ns.hit && !nodes_[n].param->repeat_unlimited() &&
+               ns.count >= nodes_[n].maxRepeat;
     }
 
     //-----------------------------------------------------
@@ -5260,23 +5634,23 @@ private:
     void advance(state& s, int parent, int position) const
     {
         const auto& node = nodes_[parent];
-        auto& ps = s[parent];
+        const auto pos = s[parent].pos;
 
         if(node.exclusive) {
-            if(ps.pos < 0) ps.pos = position;
+            if(pos < 0) s.at(parent).pos = position;
         }
         else if(is_positional_match(s, node.children[std::size_t(position)])) {
-            ps.pos = position;
+            s.at(parent).pos = position;
         }
         else {
             //positional parameters must not match after subsequent ones
-            if(ps.pos >= 0 && ps.pos < position) {
-                s[node.children[std::size_t(ps.pos)]].closed = true;
+            if(pos >= 0 && pos < position) {
+                s.at(node.children[std::size_t(pos)]).closed = true;
             }
             //optional positional parameters can be left out
-            for(int i = ps.pos + 1; i < position; ++i) {
+            for(int i = pos + 1; i < position; ++i) {
                 const auto c = node.children[std::size_t(i)];
-                if(nodes_[c].blocking && !s[c].hit) s[c].skipped = true;
+                if(nodes_[c].blocking && !s[c].hit) s.at(c).skipped = true;
             }
         }
     }
@@ -5285,10 +5659,12 @@ private:
     void add_nomatch(state& s, const arg_string& arg)
     {
         //skipping of required positional parameters is not allowed
-        const auto next = reachable_params(s);
-        if(!next.empty()) {
-            const auto& n = nodes_[next.front().node];
-            if(n.blocking && n.needed && !s[next.front().node].hit) s.stuck = true;
+        if(nodes_.any_barrier()) {
+            const auto next = closest_param(s);
+            if(!next.empty()) {
+                const auto& n = nodes_[next.front().node];
+                if(n.blocking && n.needed && !s[next.front().node].hit) s.stuck = true;
+            }
         }
         event e;
         e.index = index_;
@@ -5319,29 +5695,21 @@ private:
 
     //---------------------------------------------------------------
     /** @brief a transition from each state that can match the argument */
-    bool try_match(const arg_string& arg)
+    bool try_match(const arg_string& arg, const node_list& flags)
     {
-        std::vector<candidates> reachable;
-        reachable.reserve(states_.size());
-        for(const auto& s : states_) reachable.push_back(reachable_params(s));
+        if(nodes_.any_greedy() && try_match_greedy(arg)) return true;
+
+        //reachable parameters are only determined if they are needed
+        struct reachable_set {
+            std::vector<candidates> params;
+            int maxViolation = -1;
+        };
+        reachable_set flagged, any;
 
         states next;
 
-        //match greedy parameters before everything else
-        for(std::size_t i = 0; i < states_.size(); ++i) {
-            if(reachable[i].empty()) continue;
-            const auto& c = reachable[i].front();
-            const auto& n = nodes_[c.node];
-            if(!c.violation && n.blocking && n.param->greedy() &&
-               matches_fully(*n.param, arg))
-            {
-                add_state(next, after_match(states_[i], c, arg));
-            }
-        }
-        if(accept(next)) return true;
-
         using matching = void (parser::*)(const state&, const candidates&,
-            const arg_string&, tier, states&);
+            const arg_string&, const node_list&, tier, states&);
 
         const matching kinds[6] = {
             //try flags first (alone, joinable or strict sequence)
@@ -5355,39 +5723,81 @@ private:
             &parser::match_joined<false>
         };
 
-        const auto try_match = [&](matching match, tier t) {
-            for(std::size_t i = 0; i < states_.size(); ++i) {
-                (this->*match)(states_[i], reachable[i], arg, t, next);
+        const auto try_kind = [&](int kind, tier t) {
+            const bool flagsOnly = kind < 3;
+            if(flagsOnly && flags.empty()) return false;
+
+            auto& reachable = flagsOnly ? flagged : any;
+            if(reachable.maxViolation < t) {
+                //forbidden matches are rarely needed, but expensive to find
+                reachable.maxViolation = t < forbidden ? incomplete : forbidden;
+                const auto sel = select(flags, !flagsOnly, reachable.maxViolation);
+                reachable.params.clear();
+                for(const auto& s : states_) {
+                    reachable.params.push_back(reachable_params(s, sel));
+                }
+            }
+            for(std::size_t i = 0; i < states_.size() && !is_full(next); ++i) {
+                if(!reachable.params[i].empty()) {
+                    (this->*kinds[kind])(states_[i], reachable.params[i],
+                                         arg, flags, t, next);
+                }
             }
             return accept(next);
         };
 
-        for(std::size_t i = 0; i < 6; ++i) {
-            if(try_match(kinds[i], clean)) return true;
-            if(try_match(kinds[i], incomplete)) return true;
+        for(int i = 0; i < 6; ++i) {
+            if(try_kind(i, clean)) return true;
+            if(try_kind(i, incomplete)) return true;
             //repeated or conflicting flags must not be mistaken for values
-            if(i < 2 && try_match(kinds[i], forbidden)) return true;
+            if(i < 2 && try_kind(i, forbidden)) return true;
         }
-        for(std::size_t i = 2; i < 6; ++i) {
-            if(try_match(kinds[i], forbidden)) return true;
+        for(int i = 2; i < 6; ++i) {
+            if(try_kind(i, forbidden)) return true;
         }
         return false;
     }
 
     //-----------------------------------------------------
-    void add_state(states& all, state s) const
+    /** @brief match greedy parameters before everything else */
+    bool try_match_greedy(const arg_string& arg)
     {
-        if(all.size() >= max_states) return;
-        if(std::none_of(all.begin(), all.end(),
-            [&](const state& o) { return o.equivalent(s); }))
-        {
-            all.push_back(std::move(s));
+        states next;
+        for(const auto& s : states_) {
+            const auto reachable = closest_param(s);
+            if(reachable.empty()) continue;
+            const auto& c = reachable.front();
+            const auto& n = nodes_[c.node];
+            if(!c.violation && n.blocking && n.param->greedy() &&
+               matches_fully(*n.param, arg))
+            {
+                const auto firstEvent = events_.size();
+                add_state(next, after_match(s, c, arg), firstEvent);
+            }
         }
+        return accept(next);
+    }
+
+    //-----------------------------------------------------
+    static bool is_full(const states& all) noexcept {
+        return all.size() >= max_states;
+    }
+
+    //-----------------------------------------------------
+    /** @param firstEvent  first event that is only used by the new state */
+    void add_state(states& all, state s, std::size_t firstEvent)
+    {
+        if(is_full(all) || !all.insert(std::move(s))) forget_events(firstEvent);
+    }
+
+    void forget_events(std::size_t first) {
+        events_.erase(events_.begin() +
+                      std::vector<event>::difference_type(first), events_.end());
     }
 
     bool accept(states& next) {
         if(next.empty()) return false;
-        states_ = std::move(next);
+        states_ = next.release();
         return true;
     }
 
@@ -5399,7 +5809,8 @@ private:
     /** @brief match whole argument with single parameter */
     template<bool flags>
     void match_single(const state& s, const candidates& reachable,
-                      const arg_string& arg, tier t, states& next)
+                      const arg_string& arg, const node_list&, tier t,
+                      states& next)
     {
         bool anyMatch = false;
         for(int catchAll = 0; catchAll < 2 && !anyMatch; ++catchAll) {
@@ -5409,13 +5820,46 @@ private:
                    n.catchAll == bool(catchAll) && matches_fully(*n.param, arg))
                 {
                     anyMatch = true;
-                    add_state(next, after_match(s, c, arg));
+                    const auto firstEvent = events_.size();
+                    add_state(next, after_match(s, c, arg), firstEvent);
                     //one error is enough
-                    if(t != clean) return;
+                    if(t != clean || is_full(next)) return;
                 }
             }
         }
     }
+
+    //-----------------------------------------------------
+    /** @brief keeps track of a search for a concatenation of parameters */
+    class search {
+    public:
+        /** @brief limits effort, returns false if limit is reached */
+        bool next_step() noexcept {
+            if(steps_ < 1) return false;
+            --steps_;
+            return true;
+        }
+
+        /** @brief true, if the search already failed for remaining argument */
+        bool failed(const state& s, const arg_string& rest) const {
+            for(const auto& f : failures_) {
+                if(f.first == rest) return f.second.contains(s);
+            }
+            return false;
+        }
+
+        void add_failure(const state& s, const arg_string& rest) {
+            for(auto& f : failures_) {
+                if(f.first == rest) { f.second.insert(s); return; }
+            }
+            failures_.emplace_back(rest, states{});
+            failures_.back().second.insert(s);
+        }
+
+    private:
+        std::size_t steps_ = max_join_steps;
+        std::vector<std::pair<arg_string,states>> failures_;
+    };
 
     //-----------------------------------------------------
     struct partial_match {
@@ -5448,7 +5892,8 @@ private:
      *         parameters in the order in which they were defined */
     template<bool flagFirst>
     void match_sequence(const state& s, const candidates& reachable,
-                        const arg_string& arg, tier t, states& next)
+                        const arg_string& arg, const node_list&, tier t,
+                        states& next)
     {
         const auto starts = prefix_matches(reachable, arg,
             [&](const candidate& c) {
@@ -5458,34 +5903,42 @@ private:
             });
 
         for(const auto& m : starts) {
+            const auto firstEvent = events_.size();
             const auto after = after_match(s, m.cand, arg.substr(0,m.length));
-            auto steps = std::size_t(max_join_steps);
+            search history;
             if(continue_sequence(after, m.cand.node, arg.substr(m.length),
-                                 steps, next)) return;
+                                 history, next)) return;
+            forget_events(firstEvent);
         }
     }
 
     //-----------------------------------------------------
     bool continue_sequence(const state& s, int first, const arg_string& rest,
-                           std::size_t& steps, states& next)
+                           search& history, states& next)
     {
         if(rest.empty()) {
-            add_state(next, s);
+            add_state(next, s, events_.size());
             return true;
         }
-        const auto more = prefix_matches(reachable_params(s), rest,
+        const auto flags = nodes_.flags_matching(rest);
+        const auto more = prefix_matches(
+            reachable_params(s, select(flags, true, clean)), rest,
             [&](const candidate& c) {
                 return !c.violation && c.restart < 0 && nodes_[c.node].blocking &&
                        nodes_[c.node].parent == nodes_[first].parent;
             });
 
+        if(more.empty() || history.failed(s, rest)) return false;
+
         for(const auto& m : more) {
-            if(steps < 1) return false;
-            --steps;
+            if(!history.next_step()) return false;
+            const auto firstEvent = events_.size();
             if(continue_sequence(
                 after_match(s, m.cand, rest.substr(0,m.length)),
-                first, rest.substr(m.length), steps, next)) return true;
+                first, rest.substr(m.length), history, next)) return true;
+            forget_events(firstEvent);
         }
+        history.add_failure(s, rest);
         return false;
     }
 
@@ -5493,50 +5946,60 @@ private:
     /** @brief match argument as a concatenation of joinable parameters */
     template<bool flags>
     void match_joined(const state& s, const candidates& reachable,
-                      const arg_string& arg, tier t, states& next)
+                      const arg_string& arg, const node_list& argFlags, tier t,
+                      states& next)
     {
-        for(int g = 0; g < nodes_.size(); ++g) {
-            if(!nodes_[g].grp || !nodes_[g].grp->joinable()) continue;
-
+        for(auto g : nodes_.joinable_groups()) {
             if(std::none_of(reachable.begin(), reachable.end(),
                 [&](const candidate& c) {
                     return nodes_.is_inside(c.node, g);
                 })) continue;
 
-            auto steps = std::size_t(max_join_steps);
-            if(join(s, g, 0, flags, arg, flags ? join_prefix(g) : arg_string{},
-                    t, steps, next)) return;
+            search history;
+            if(join(s, g, 0, flags, arg, argFlags,
+                    flags ? join_prefix(g) : arg_string{}, t, history, next)) return;
         }
     }
 
     //-----------------------------------------------------
     /**
      * @param root    restricts reachable parameters
+     * @param argFlags  parameters with flags that match beginning of argument
      * @param prefix  will be prepended to the remaining argument
      *                so that "-a" and "-b" can be found in "-ab"
      */
     bool join(const state& s, int g, int root, bool flags,
-              const arg_string& arg, const arg_string& prefix, tier t,
-              std::size_t& steps, states& next)
+              const arg_string& arg, const node_list& argFlags,
+              const arg_string& prefix, tier t,
+              search& history, states& next)
     {
-        const auto matches = prefix_matches(reachable_params(s, root), arg,
+        auto sel = select(argFlags, !flags, t);
+        sel.first = g;
+        sel.last = nodes_[g].end;
+
+        const auto matches = prefix_matches(reachable_params(s, sel, root), arg,
             [&](const candidate& c) {
                 return nodes_.is_inside(c.node, g) &&
                        c.violation <= t &&
                        (!flags || is_flag(*nodes_[c.node].param));
             });
 
-        for(const auto& m : matches) {
-            if(steps < 1) return false;
-            --steps;
+        if(matches.empty() || history.failed(s, arg)) return false;
 
+        for(const auto& m : matches) {
+            if(!history.next_step()) return false;
+
+            const auto firstEvent = events_.size();
             auto after = after_match(s, m.cand, arg.substr(0, m.length));
             auto rest = arg.substr(m.length);
 
             if(rest.empty()) {
                 //no parameter requirements must be violated
-                if(is_incomplete(after, g)) continue;
-                add_state(next, std::move(after));
+                if(is_incomplete(after, g)) {
+                    forget_events(firstEvent);
+                    continue;
+                }
+                add_state(next, std::move(after), firstEvent);
                 return true;
             }
             const bool nocase = nodes_[m.cand.node].param->nocase();
@@ -5544,14 +6007,28 @@ private:
                                            : str::has_prefix(rest, prefix))) {
                 rest.insert(0, prefix);
             }
-            if(join(after, g, root, flags, rest, prefix, t, steps, next)) return true;
+            if(join(after, g, root, flags, rest, nodes_.flags_matching(rest),
+                    prefix, t, history, next)) return true;
+            forget_events(firstEvent);
         }
+        history.add_failure(s, arg);
         return false;
     }
 
     //-----------------------------------------------------
     /** @brief common prefix of all flags that doesn't contain a whole flag */
-    arg_string join_prefix(int g) const
+    const arg_string& join_prefix(int g)
+    {
+        const auto& groups = nodes_.joinable_groups();
+        if(joinPrefixes_.empty()) {
+            joinPrefixes_.reserve(groups.size());
+            for(auto i : groups) joinPrefixes_.push_back(make_join_prefix(i));
+        }
+        return joinPrefixes_[std::size_t(
+            std::lower_bound(groups.begin(), groups.end(), g) - groups.begin())];
+    }
+
+    arg_string make_join_prefix(int g) const
     {
         const auto flags = nodes_[g].grp->all_flags();
         if(flags.empty()) return arg_string{};
@@ -5578,10 +6055,20 @@ private:
     };
     using arg_pieces = std::vector<arg_piece>;
 
+    /** @brief argument as concatenation of joinable parameters;
+     *         doesn't depend on previous arguments */
+    struct blocked_joined {
+        arg_pieces flags;
+        arg_pieces any;
+        bool flagsKnown = false;
+        bool anyKnown = false;
+    };
+
     //-----------------------------------------------------
-    bool try_match_blocked(state& s, const arg_string& arg)
+    bool try_match_blocked(state& s, const arg_string& arg,
+                           const node_list& argFlags, blocked_joined& joined)
     {
-        const auto pieces = find_blocked(s, arg);
+        const auto pieces = find_blocked(s, arg, argFlags, joined);
 
         for(const auto& p : pieces) {
             event e;
@@ -5597,45 +6084,58 @@ private:
     }
 
     //-----------------------------------------------------
-    arg_pieces find_blocked(const state& s, const arg_string& arg)
+    arg_pieces find_blocked(const state& s, const arg_string& arg,
+                            const node_list& argFlags, blocked_joined& joined)
     {
-        //try parameters after the last match first
-        std::vector<int> params;
-        for(int catchAll = 0; catchAll < 2; ++catchAll) {
-            for(int before = 0; before < 2; ++before) {
-                for(int n = 0; n < nodes_.size(); ++n) {
-                    if(nodes_[n].param && nodes_[n].catchAll == bool(catchAll) &&
-                       (n < s.lastMatch ||
-                        (n == s.lastMatch && !nodes_[n].repeatable &&
-                         nodes_[n].inRepeatGroup)) == bool(before)) params.push_back(n);
-                }
-            }
-        }
-
         for(bool flags : {true, false}) {
+            const auto params = in_blocked_order(s,
+                flags ? argFlags : nodes_.values());
+
             for(auto n : params) {
-                const auto& p = *nodes_[n].param;
-                if(is_flag(p) == flags && matches_fully(p, arg)) {
+                if(matches_fully(*nodes_[n].param, arg)) {
                     return arg_pieces{arg_piece{n, arg}};
                 }
             }
-            for(int n = 0; flags && n < nodes_.size(); ++n) {
-                auto pieces = find_blocked_joined(n, arg, true);
-                if(!pieces.empty()) return pieces;
+            if(flags) {
+                if(!joined.flagsKnown) {
+                    joined.flags = find_blocked_joined(arg, argFlags, true);
+                    joined.flagsKnown = true;
+                }
+                if(!joined.flags.empty()) return joined.flags;
             }
+            //sequences that start with a flag were already tried
             for(auto n : params) {
-                if(nodes_[n].blocking && (!flags || is_flag(*nodes_[n].param))) {
+                if(nodes_[n].blocking) {
                     arg_pieces pieces;
                     if(find_blocked_sequence(n, arg, pieces)) return pieces;
                 }
             }
         }
 
-        for(int n = 0; n < nodes_.size(); ++n) {
-            auto pieces = find_blocked_joined(n, arg, false);
-            if(!pieces.empty()) return pieces;
+        if(!joined.anyKnown) {
+            joined.any = find_blocked_joined(arg, argFlags, false);
+            joined.anyKnown = true;
         }
-        return arg_pieces{};
+        return joined.any;
+    }
+
+    //-----------------------------------------------------
+    /** @brief parameters after the last match come first */
+    node_list in_blocked_order(const state& s, const node_list& params) const
+    {
+        node_list ordered;
+        ordered.reserve(params.size());
+        for(int catchAll = 0; catchAll < 2; ++catchAll) {
+            for(int before = 0; before < 2; ++before) {
+                for(auto n : params) {
+                    if(nodes_[n].catchAll == bool(catchAll) &&
+                       (n < s.lastMatch ||
+                        (n == s.lastMatch && !nodes_[n].repeatable &&
+                         nodes_[n].inRepeatGroup)) == bool(before)) ordered.push_back(n);
+                }
+            }
+        }
+        return ordered;
     }
 
     //-----------------------------------------------------
@@ -5660,25 +6160,26 @@ private:
     }
 
     //-----------------------------------------------------
-    arg_pieces find_blocked_joined(int g, const arg_string& arg, bool flags)
+    arg_pieces find_blocked_joined(const arg_string& arg,
+                                   const node_list& argFlags, bool flags)
     {
         arg_pieces pieces;
-        if(!nodes_[g].grp || !nodes_[g].grp->joinable()) return pieces;
+        if(flags && argFlags.empty()) return pieces;
 
-        state s;
-        s.nodes.resize(std::size_t(nodes_.size()));
         const auto oldSize = events_.size();
-        auto steps = std::size_t(max_join_steps);
-        states found;
-        if(join(s, g, g, flags, arg, flags ? join_prefix(g) : arg_string{},
-                clean, steps, found))
-        {
-            for(auto i : event_chain(found.front())) {
-                pieces.push_back(arg_piece{events_[i].node, events_[i].arg});
+        for(auto g : nodes_.joinable_groups()) {
+            search history;
+            states found;
+            if(join(state{}, g, g, flags, arg, argFlags,
+                    flags ? join_prefix(g) : arg_string{}, clean, history, found))
+            {
+                for(auto i : event_chain(found.front())) {
+                    pieces.push_back(arg_piece{events_[i].node, events_[i].arg});
+                }
             }
+            forget_events(oldSize);
+            if(!pieces.empty()) break;
         }
-        events_.erase(events_.begin() +
-                      std::vector<event>::difference_type(oldSize), events_.end());
         return pieces;
     }
 
@@ -5749,10 +6250,11 @@ private:
     //---------------------------------------------------------------
     detail::cli_nodes nodes_;
     std::vector<event> events_;
-    states states_;
+    std::vector<state> states_;
     arg_index index_;
     arg_index firstIndex_;
     arg_index eaten_;
+    std::vector<arg_string> joinPrefixes_;  //one for each joinable group
     mutable arg_mappings args_;
     mutable bool argsValid_;
 };
