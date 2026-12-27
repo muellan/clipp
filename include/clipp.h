@@ -755,7 +755,7 @@ namespace str {
 template<class T>
 T make(const arg_string& s)
 {
-    return detail::make<T>::from(s);
+    return detail::make<T>::from(s.data());
 }
 
 
