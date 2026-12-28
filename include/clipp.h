@@ -1178,6 +1178,41 @@ bool represents_integer(const std::basic_string<C,T,A>& candidate,
     return (match && match.length() == candidate.size());
 }
 
+
+
+/*************************************************************************//**
+ *
+ * @brief sets a value from a string
+ *
+ *****************************************************************************/
+template <class Value>
+void set_from_string (Value& val, const char* s) noexcept
+{
+    val = detail::make<Value>::from(s);
+}
+
+template <class Value>
+void set_from_string (Value& val, const arg_string& s) noexcept
+{
+    set_from_string(val, s.data());
+}
+
+#ifdef CLIPP_HAS_STD_OPTIONAL
+
+template <class Value>
+void set_from_string (std::optional<Value>& val, const char* s) noexcept
+{
+    val = detail::make<Value>::from(s);
+}
+
+template <class Value>
+void set_from_string (std::optional<Value>& val, const arg_string& s) noexcept
+{
+    set_from_string(val, s.data());
+}
+
+#endif
+
 } // namespace str
 
 
