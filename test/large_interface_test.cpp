@@ -96,14 +96,13 @@ TEST_CASE("large interface: command is only known after shared options", "[large
 {
     using namespace clipp;
     std::vector<std::string> in(100);
-    group modes;
-    modes.exclusive(true);
+    group cli;
+    cli.exclusive(true);
     for(std::size_t i = 0; i < in.size(); ++i) {
-        modes.push_back(group(option("--in") & value("in", in[i]),
-                              option("--common"),
-                              required("--mode" + to_string(i))));
+        cli.push_back(group(option("--in") & value("in", in[i]),
+                            option("--common"),
+                            required("--mode" + to_string(i))));
     }
-    const auto cli = group(modes);
 
     CHECK(parse({"--common", "--in", "x", "--mode77"}, cli));
     for(std::size_t i = 0; i < in.size(); ++i) {

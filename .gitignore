@@ -2,6 +2,7 @@
 /dev
 /issues
 /examples/*
+/Testing
 !/examples/*.cpp
 !/examples/Makefile
 !/examples/runall
