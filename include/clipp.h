@@ -1,7 +1,7 @@
 /*****************************************************************************
  *  ___  _    _   ___ ___
  * |  _|| |  | | | _ \ _ \   CLIPP - command line interfaces for modern C++
- * | |_ | |_ | | |  _/  _/   version 1.5.1
+ * | |_ | |_ | | |  _/  _/   version 1.5.2
  * |___||___||_| |_| |_|     https://github.com/muellan/clipp
  *
  * Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -5237,7 +5237,8 @@ private:
     //kinds of errors, less severe ones are preferred
     enum tier : int { clean = 0, incomplete = 1, forbidden = 2 };
 
-    enum : std::size_t { max_states = 256, max_join_steps = 20000 };
+    enum : std::size_t { max_states = 256, max_join_steps = 20000,
+                          more_join_steps = 2000 };
 
 
     //---------------------------------------------------------------
@@ -5731,6 +5732,12 @@ private:
     struct match_results {
         states primary;
         states fallback;  //additional ways to split joined flags
+        //search effort is shared by all states, so that many states
+        //can't multiply it; indices: flags only, tier
+        std::size_t joinSteps[2][3] = {
+            {max_join_steps, max_join_steps, max_join_steps},
+            {max_join_steps, max_join_steps, max_join_steps}
+        };
 
         bool empty() const noexcept {
             return primary.empty() && fallback.empty();
@@ -5905,9 +5912,24 @@ private:
     }
 
     //-----------------------------------------------------
+    /** @brief remaining part of an argument; doesn't store any text,
+     *         because there can be as many suffixes as characters */
+    struct arg_suffix {
+        arg_string::size_type begin;
+        bool prefixed;  //common flag prefix has to be prepended
+
+        std::size_t id() const noexcept { return 2 * begin + (prefixed ? 1 : 0); }
+    };
+
     /** @brief keeps track of a search for a concatenation of parameters */
     class search {
     public:
+        explicit search(std::size_t steps = max_join_steps) noexcept :
+            steps_{steps}
+        {}
+
+        std::size_t steps_left() const noexcept { return steps_; }
+
         /** @brief limits effort, returns false if limit is reached */
         bool next_step() noexcept {
             if(steps_ < 1) return false;
@@ -5916,26 +5938,28 @@ private:
         }
 
         /** @brief true if this suffix was already tried from this state */
-        bool visited(const state& s, const arg_string& rest) const {
-            for(const auto& entry : visited_) {
-                if(entry.first == rest) return entry.second.contains(s);
-            }
-            return false;
+        bool visited(const state& s, const arg_suffix& rest) const {
+            const auto i = rest.id();
+            return i < index_.size() && index_[i] >= 0 &&
+                   visited_[std::size_t(index_[i])].contains(s);
         }
 
-        void remember(const state& s, const arg_string& rest, std::size_t choices) {
+        void remember(const state& s, const arg_suffix& rest, std::size_t choices) {
             //only branches can reach the same state and suffix twice
             if(choices == 1 && visited_.empty()) return;
-            for(auto& entry : visited_) {
-                if(entry.first == rest) { entry.second.insert(s); return; }
+            const auto i = rest.id();
+            if(i >= index_.size()) index_.resize((std::max)(i + 1, 2 * index_.size()), -1);
+            if(index_[i] < 0) {
+                index_[i] = int(visited_.size());
+                visited_.emplace_back();
             }
-            visited_.emplace_back(rest, states{});
-            visited_.back().second.insert(s);
+            visited_[std::size_t(index_[i])].insert(s);
         }
 
     private:
-        std::size_t steps_ = max_join_steps;
-        std::vector<std::pair<arg_string,states>> visited_;
+        std::size_t steps_;
+        std::vector<int> index_;       //suffix id -> visited states or -1
+        std::vector<states> visited_;
     };
 
     //-----------------------------------------------------
@@ -5991,31 +6015,72 @@ private:
     }
 
     //-----------------------------------------------------
-    bool continue_sequence(const state& s, int first, const arg_string& rest,
+    /** @brief one step of a search for a concatenation of parameters;
+     *         an explicit stack is used instead of recursion, because the
+     *         depth depends on the length of the argument */
+    struct search_step {
+        state from;
+        arg_suffix rest;
+        std::vector<partial_match> matches;
+        std::size_t next = 0;        //index of next match to try
+        std::size_t firstEvent = 0;  //first event of current match
+        std::size_t numFound = 0;    //results before current match was tried
+
+        search_step(state s, arg_suffix r, std::vector<partial_match> all) :
+            from(std::move(s)), rest(r), matches(std::move(all))
+        {}
+
+        /** @brief gives up starting state, if it isn't needed anymore */
+        state take_state() {
+            if(next < matches.size()) return from;
+            return std::move(from);
+        }
+    };
+
+    //-----------------------------------------------------
+    bool continue_sequence(state start, int first, const arg_string& arg,
                            search& history, states& next)
     {
-        if(rest.empty()) {
-            add_state(next, s, events_.size());
-            return true;
-        }
-        const auto flags = nodes_.flags_matching(rest);
-        const auto more = prefix_matches(
-            reachable_params(s, select(flags, true, clean)), rest,
-            [&](const candidate& c) {
-                return !c.violation && c.restart < 0 && nodes_[c.node].blocking &&
-                       nodes_[c.node].parent == nodes_[first].parent;
-            });
+        std::vector<search_step> steps;
 
-        if(more.empty() || history.visited(s, rest)) return false;
-        history.remember(s, rest, more.size());
+        //returns true, if whole argument was matched
+        const auto enter = [&](state s, arg_string::size_type begin) {
+            if(begin >= arg.size()) {
+                add_state(next, std::move(s), events_.size());
+                return true;
+            }
+            const auto rest = arg.substr(begin);
+            const auto suffix = arg_suffix{begin, false};
+            const auto flags = nodes_.flags_matching(rest);
+            auto more = prefix_matches(
+                reachable_params(s, select(flags, true, clean)), rest,
+                [&](const candidate& c) {
+                    return !c.violation && c.restart < 0 && nodes_[c.node].blocking &&
+                           nodes_[c.node].parent == nodes_[first].parent;
+                });
 
-        for(const auto& m : more) {
-            if(!history.next_step()) return false;
-            const auto firstEvent = events_.size();
-            if(continue_sequence(
-                after_match(s, m.cand, rest.substr(0,m.length)),
-                first, rest.substr(m.length), history, next)) return true;
-            forget_events(firstEvent);
+            if(more.empty() || history.visited(s, suffix)) return false;
+            history.remember(s, suffix, more.size());
+            steps.emplace_back(std::move(s), suffix, std::move(more));
+            return false;
+        };
+
+        if(enter(std::move(start), 0)) return true;
+
+        while(!steps.empty()) {
+            auto& step = steps.back();
+            if(step.next > 0) forget_events(step.firstEvent);
+
+            if(step.next >= step.matches.size() || !history.next_step()) {
+                steps.pop_back();
+                continue;
+            }
+            const auto m = step.matches[step.next];
+            ++step.next;
+            step.firstEvent = events_.size();
+            const auto begin = step.rest.begin;
+            if(enter(after_match(step.take_state(), m.cand, arg.substr(begin, m.length)),
+                     begin + m.length)) return true;
         }
         return false;
     }
@@ -6049,17 +6114,21 @@ private:
     {
         auto* fallback = flags && t == clean ? &next.fallback : nullptr;
         join_results splits{next.primary, fallback};
+        auto& steps = next.joinSteps[flags ? 1 : 0][t];
         for(auto g : nodes_.joinable_groups()) {
             if(std::none_of(reachable.begin(), reachable.end(),
                 [&](const candidate& c) {
                     return nodes_.is_inside(c.node, g);
                 })) continue;
 
-            search history;
+            search history{steps};
             join(s, g, 0, flags, arg, argFlags,
                  flags ? join_prefix(g) : arg_string{}, t, history, splits);
+            steps = history.steps_left();
             if(splits.done()) break;
         }
+        //all other states together get less effort than the first one
+        steps = (std::min)(steps, more_join_steps + 16 * arg.size());
         return splits.foundComplete;
     }
 
@@ -6070,35 +6139,65 @@ private:
      * @param prefix  will be prepended to the remaining argument
      *                so that "-a" and "-b" can be found in "-ab"
      */
-    void join(const state& s, int g, int root, bool flags,
+    void join(const state& start, int g, int root, bool flags,
               const arg_string& arg, const node_list& argFlags,
               const arg_string& prefix, tier t,
               search& history, join_results& splits)
     {
-        if(history.visited(s, arg)) return;
+        std::vector<search_step> steps;
 
-        auto sel = select(argFlags, !flags, t);
-        sel.first = g;
-        sel.last = nodes_[g].end;
+        const auto enter = [&](state s, const arg_suffix& suffix,
+                               const arg_string& rest, const node_list& restFlags)
+        {
+            if(history.visited(s, suffix)) return;
 
-        const auto matches = prefix_matches(reachable_params(s, sel, root), arg,
-            [&](const candidate& c) {
-                return nodes_.is_inside(c.node, g) &&
-                       c.violation <= t &&
-                       (!flags || is_flag(*nodes_[c.node].param));
-            });
+            auto sel = select(restFlags, !flags, t);
+            sel.first = g;
+            sel.last = nodes_[g].end;
 
-        if(matches.empty()) return;
-        history.remember(s, arg, matches.size());
+            auto matches = prefix_matches(
+                reachable_params(s, sel, root), rest,
+                [&](const candidate& c) {
+                    return nodes_.is_inside(c.node, g) && c.violation <= t &&
+                           (!flags || is_flag(*nodes_[c.node].param));
+                });
 
-        for(const auto& m : matches) {
-            if(!history.next_step()) return;
+            if(matches.empty()) return;
+            history.remember(s, suffix, matches.size());
+            steps.emplace_back(std::move(s), suffix, std::move(matches));
+        };
 
+        enter(start, arg_suffix{0, false}, arg, argFlags);
+
+        while(!steps.empty()) {
+            auto& step = steps.back();
+            if(step.next > 0) {
+                //saved splits still refer to the events of previous matches
+                if(splits.size() == step.numFound) forget_events(step.firstEvent);
+                if(splits.done()) {
+                    steps.pop_back();
+                    continue;
+                }
+            }
+            if(step.next >= step.matches.size() || !history.next_step()) {
+                steps.pop_back();
+                continue;
+            }
+
+            const auto m = step.matches[step.next];
+            ++step.next;
             const auto firstEvent = events_.size();
-            auto after = after_match(s, m.cand, arg.substr(0, m.length));
-            auto rest = arg.substr(m.length);
+            step.firstEvent = firstEvent;
+            step.numFound = splits.size();
+            //all flags are longer than their common prefix
+            const auto current = step.rest;
+            const auto length = m.length - (current.prefixed ? prefix.size() : 0);
+            auto piece = arg.substr(current.begin, length);
+            if(current.prefixed) piece.insert(0, prefix);
+            auto after = after_match(step.take_state(), m.cand, piece);
+            arg_suffix suffix{current.begin + length, false};
 
-            if(rest.empty()) {
+            if(suffix.begin >= arg.size()) {
                 //later arguments can complete a group or rule out a split
                 if(!splits.foundComplete && !is_incomplete(after, g)) {
                     splits.foundComplete = true;
@@ -6107,23 +6206,17 @@ private:
                 else if(splits.fallback) {
                     add_state(*splits.fallback, std::move(after), firstEvent);
                 }
-                else {
-                    forget_events(firstEvent);
-                }
+                continue;
             }
-            else {
-                const bool nocase = nodes_[m.cand.node].param->nocase();
-                if(!prefix.empty() && !(nocase ? str::has_prefix_nocase(rest, prefix)
-                                               : str::has_prefix(rest, prefix))) {
-                    rest.insert(0, prefix);
-                }
-                const auto before = splits.size();
-                join(after, g, root, flags, rest, nodes_.flags_matching(rest),
-                     prefix, t, history, splits);
-                //saved splits still refer to these prefix events
-                if(splits.size() == before) forget_events(firstEvent);
+
+            auto rest = arg.substr(suffix.begin);
+            const bool nocase = nodes_[m.cand.node].param->nocase();
+            if(!prefix.empty() && !(nocase ? str::has_prefix_nocase(rest, prefix)
+                                           : str::has_prefix(rest, prefix))) {
+                rest.insert(0, prefix);
+                suffix.prefixed = true;
             }
-            if(splits.done()) return;
+            enter(std::move(after), suffix, rest, nodes_.flags_matching(rest));
         }
     }
 
@@ -6251,23 +6344,64 @@ private:
     }
 
     //-----------------------------------------------------
-    bool find_blocked_sequence(int n, const arg_string& arg,
+    bool find_blocked_sequence(int first, const arg_string& arg,
                                arg_pieces& pieces) const
     {
-        const auto& node = nodes_[n];
-        if(!node.param || !node.blocking) return false;
-        const auto len = prefix_match_length(*node.param, arg);
-        if(len < 1) return false;
-        pieces.push_back(arg_piece{n, arg.substr(0,len)});
-        if(len == arg.size()) return true;
+        const auto& start = nodes_[first];
+        if(!start.param || !start.blocking) return false;
+        const auto& siblings = nodes_[start.parent].children;
+        const auto offset = std::size_t(start.position);
+        const auto count = siblings.size() - offset;
 
-        const auto rest = arg.substr(len);
-        const auto& siblings = nodes_[node.parent].children;
-        const auto next = std::size_t(node.position) + 1;
-        if(node.repeatable && find_blocked_sequence(n, rest, pieces)) return true;
-        if(next < siblings.size() &&
-           find_blocked_sequence(siblings[next], rest, pieces)) return true;
-        pieces.pop_back();
+        //explicit stack, because the depth depends on the argument's length
+        struct piece {
+            std::size_t sibling;           //relative to first parameter
+            arg_string::size_type begin;
+            arg_string::size_type length;
+            int tried;                     //number of tried continuations
+        };
+        std::vector<piece> found;
+        std::vector<bool> visited;  //each combination is only tried once
+
+        const auto enter = [&](std::size_t sibling, arg_string::size_type begin) {
+            if(sibling >= count) return;
+            const auto& node = nodes_[siblings[offset + sibling]];
+            if(!node.param || !node.blocking) return;
+            if(begin > 0) {
+                if(visited.empty()) visited.resize(count * arg.size(), false);
+                const auto i = sibling * arg.size() + begin;
+                if(visited[i]) return;
+                visited[i] = true;
+            }
+            const auto len = prefix_match_length(*node.param, arg.substr(begin));
+            if(len > 0) found.push_back(piece{sibling, begin, len, 0});
+        };
+
+        enter(0, 0);
+
+        while(!found.empty()) {
+            auto& last = found.back();
+            const auto end = last.begin + last.length;
+            if(end >= arg.size()) {
+                for(const auto& p : found) {
+                    pieces.push_back(arg_piece{siblings[offset + p.sibling],
+                                               arg.substr(p.begin, p.length)});
+                }
+                return true;
+            }
+            const auto sibling = last.sibling;
+            switch(last.tried++) {
+                case 0:
+                    if(nodes_[siblings[offset + sibling]].repeatable) enter(sibling, end);
+                    break;
+                case 1:
+                    enter(sibling + 1, end);
+                    break;
+                default:
+                    found.pop_back();
+                    break;
+            }
+        }
         return false;
     }
 

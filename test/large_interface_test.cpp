@@ -147,3 +147,80 @@ TEST_CASE("joined flags: many ways to split an argument", "[large][joinable]")
 
     CHECK_FALSE(parse({(std::string(81, 'a')).c_str()}, cli));
 }
+
+
+//-------------------------------------------------------------------
+TEST_CASE("large interface: same joinable flags in many groups", "[large][joinable]")
+{
+    using namespace clipp;
+    group cli;
+    int count = 0;
+    for(int i = 0; i < 8; ++i) {
+        cli.push_back(joinable(
+            repeatable(option("-a").call([&]{ ++count; })),
+            repeatable(option("-b").call([&]{ ++count; })),
+            repeatable(option("-ab").call([&]{ count += 2; })),
+            required("-c")));
+    }
+    //number of possible interpretations must not multiply the effort
+    std::vector<std::string> args(4, "-abababab");
+    CHECK_FALSE(parse(args, cli));
+
+    for(int i = 0; i < 8; ++i) args.emplace_back("-c");
+    count = 0;
+    CHECK(parse(args, cli));
+    CHECK(count == 32);
+}
+
+
+//-------------------------------------------------------------------
+TEST_CASE("very long joined arguments", "[large][joinable]")
+{
+    using namespace clipp;
+
+    const auto repeated = [](std::string s, const std::string& piece, int n) {
+        for(int i = 0; i < n; ++i) s += piece;
+        return s;
+    };
+
+    SECTION("flags") {
+        int a = 0;
+        int b = 0;
+        const auto cli = joinable(repeatable(option("-a").call([&]{ ++a; })),
+                                  repeatable(option("-b").call([&]{ ++b; })));
+
+        CHECK(parse({repeated("-", "ab", 5000)}, cli));
+        CHECK(a == 5000);
+        CHECK(b == 5000);
+        CHECK_FALSE(parse({repeated("-", "ab", 5000) + "x"}, cli));
+        //must not crash
+        CHECK_NOTHROW(parse({repeated("-", "ab", 15000)}, cli));
+    }
+
+    SECTION("flags with several possible splits") {
+        const auto cli = joinable(repeatable(option("-a")),
+                                  repeatable(option("-aa")), option("-b"));
+
+        CHECK(parse({repeated("-", "a", 5000)}, cli));
+        CHECK_FALSE(parse({repeated("-", "a", 5000) + "x"}, cli));
+    }
+
+    SECTION("sequence of values") {
+        const auto one = [](const std::string& s) {
+            return s.empty() || s[0] != '1' ? subrange{} : subrange{0,1};
+        };
+        int count = 0;
+        const auto cli = option("-o") &
+            values(one, "one", [&](const std::string&) { ++count; });
+
+        CHECK(parse({repeated("-o", "1", 5000)}, cli));
+        CHECK(count == 5000);
+        CHECK_FALSE(parse({repeated("-o", "1", 5000) + "x"}, cli));
+
+        //values that can't be reached anymore
+        const auto blocked = (required("-r"), option("-x"),
+            repeatable(value(one, "one")), repeatable(value(one, "two")));
+        CHECK_FALSE(parse({"-y", repeated("", "1", 5000)}, blocked));
+        CHECK_FALSE(parse({"-y", repeated("", "1", 5000) + "x"}, blocked));
+    }
+}
