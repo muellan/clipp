@@ -5136,12 +5136,10 @@ public:
      * */
     explicit
     parser(const group& root, arg_index offset = 0):
-        nodes_{root}, events_{}, states_{},
+        nodes_{root}, events_{}, states_(1), numPreferred_{states_.size()},
         index_{offset-1}, firstIndex_{offset-1}, eaten_{0},
         joinPrefixes_{}, args_{}, argsValid_{true}
-    {
-        states_.emplace_back();
-    }
+    {}
 
 
     //---------------------------------------------------------------
@@ -5729,10 +5727,53 @@ private:
     static bool is_flag(const parameter& p) { return !p.flags().empty(); }
 
     //---------------------------------------------------------------
+    /** @brief matches for one argument, in order of preference */
+    struct match_results {
+        states primary;
+        states fallback;  //additional ways to split joined flags
+
+        bool empty() const noexcept {
+            return primary.empty() && fallback.empty();
+        }
+
+        std::vector<state> release() {
+            if(primary.empty()) return fallback.release();
+            for(auto& s : fallback.release()) {
+                if(is_full(primary)) break;
+                primary.insert(std::move(s));
+            }
+            return primary.release();
+        }
+    };
+
     /** @brief a transition from each state that can match the argument */
     bool try_match(const arg_string& arg, const node_list& flags)
     {
-        if(nodes_.any_greedy() && try_match_greedy(arg)) return true;
+        match_results next;
+        if(numPreferred_ > 0) {
+            match_range(arg, flags, 0, numPreferred_, next);
+        }
+        const auto preferred = next.primary.size();
+
+        //a flag in another split must not suppress a preferred value match
+        for(auto i = numPreferred_; i < states_.size(); ++i) {
+            if(is_full(next.primary)) break;
+            match_range(arg, flags, i, i+1, next);
+        }
+
+        if(next.empty()) return false;
+        states_ = next.release();
+        numPreferred_ = states_.size() == 1 ? 1 : preferred;
+        return true;
+    }
+
+    //-----------------------------------------------------
+    /** @brief find the highest priority matches among states [first,last) */
+    void match_range(const arg_string& arg, const node_list& flags,
+                     std::size_t first, std::size_t last, match_results& next)
+    {
+        if(nodes_.any_greedy() &&
+           try_match_greedy(arg, first, last, next.primary)) return;
 
         //reachable parameters are only determined if they are needed
         struct reachable_set {
@@ -5741,10 +5782,8 @@ private:
         };
         reachable_set flagged, any;
 
-        states next;
-
-        using matching = void (parser::*)(const state&, const candidates&,
-            const arg_string&, const node_list&, tier, states&);
+        using matching = bool (parser::*)(const state&, const candidates&,
+            const arg_string&, const node_list&, tier, match_results&);
 
         const matching kinds[6] = {
             //try flags first (alone, joinable or strict sequence)
@@ -5768,37 +5807,42 @@ private:
                 reachable.maxViolation = t < forbidden ? incomplete : forbidden;
                 const auto sel = select(flags, !flagsOnly, reachable.maxViolation);
                 reachable.params.clear();
-                for(const auto& s : states_) {
-                    reachable.params.push_back(reachable_params(s, sel));
+                reachable.params.reserve(last - first);
+                for(auto i = first; i < last; ++i) {
+                    reachable.params.push_back(reachable_params(states_[i], sel));
                 }
             }
-            for(std::size_t i = 0; i < states_.size() && !is_full(next); ++i) {
-                if(!reachable.params[i].empty()) {
-                    (this->*kinds[kind])(states_[i], reachable.params[i],
-                                         arg, flags, t, next);
+            //a duplicate match still rules out lower priorities
+            bool matched = false;
+            for(auto i = first; i < last && !is_full(next.primary); ++i) {
+                const auto& params = reachable.params[i-first];
+                if(params.empty()) continue;
+                if((this->*kinds[kind])(states_[i], params, arg, flags, t, next)) {
+                    matched = true;
                 }
             }
-            return accept(next);
+            return matched;
         };
 
         for(int i = 0; i < 6; ++i) {
-            if(try_kind(i, clean)) return true;
-            if(try_kind(i, incomplete)) return true;
+            if(try_kind(i, clean)) return;
+            if(try_kind(i, incomplete)) return;
             //repeated or conflicting flags must not be mistaken for values
-            if(i < 2 && try_kind(i, forbidden)) return true;
+            if(i < 2 && try_kind(i, forbidden)) return;
         }
         for(int i = 2; i < 6; ++i) {
-            if(try_kind(i, forbidden)) return true;
+            if(try_kind(i, forbidden)) return;
         }
-        return false;
     }
 
     //-----------------------------------------------------
     /** @brief match greedy parameters before everything else */
-    bool try_match_greedy(const arg_string& arg)
+    bool try_match_greedy(const arg_string& arg, std::size_t first,
+                          std::size_t last, states& next)
     {
-        states next;
-        for(const auto& s : states_) {
+        bool matched = false;
+        for(auto i = first; i < last; ++i) {
+            const auto& s = states_[i];
             const auto reachable = closest_param(s);
             if(reachable.empty()) continue;
             const auto& c = reachable.front();
@@ -5808,9 +5852,10 @@ private:
             {
                 const auto firstEvent = events_.size();
                 add_state(next, after_match(s, c, arg), firstEvent);
+                matched = true;
             }
         }
-        return accept(next);
+        return matched;
     }
 
     //-----------------------------------------------------
@@ -5830,12 +5875,6 @@ private:
                       std::vector<event>::difference_type(first), events_.end());
     }
 
-    bool accept(states& next) {
-        if(next.empty()) return false;
-        states_ = next.release();
-        return true;
-    }
-
     static bool in_tier(const candidate& c, tier t) noexcept {
         return c.violation == t;
     }
@@ -5843,9 +5882,9 @@ private:
     //-----------------------------------------------------
     /** @brief match whole argument with single parameter */
     template<bool flags>
-    void match_single(const state& s, const candidates& reachable,
+    bool match_single(const state& s, const candidates& reachable,
                       const arg_string& arg, const node_list&, tier t,
-                      states& next)
+                      match_results& next)
     {
         bool anyMatch = false;
         for(int catchAll = 0; catchAll < 2 && !anyMatch; ++catchAll) {
@@ -5856,12 +5895,13 @@ private:
                 {
                     anyMatch = true;
                     const auto firstEvent = events_.size();
-                    add_state(next, after_match(s, c, arg), firstEvent);
+                    add_state(next.primary, after_match(s, c, arg), firstEvent);
                     //one error is enough
-                    if(t != clean || is_full(next)) return;
+                    if(t != clean || is_full(next.primary)) return true;
                 }
             }
         }
+        return anyMatch;
     }
 
     //-----------------------------------------------------
@@ -5875,25 +5915,27 @@ private:
             return true;
         }
 
-        /** @brief true, if the search already failed for remaining argument */
-        bool failed(const state& s, const arg_string& rest) const {
-            for(const auto& f : failures_) {
-                if(f.first == rest) return f.second.contains(s);
+        /** @brief true if this suffix was already tried from this state */
+        bool visited(const state& s, const arg_string& rest) const {
+            for(const auto& entry : visited_) {
+                if(entry.first == rest) return entry.second.contains(s);
             }
             return false;
         }
 
-        void add_failure(const state& s, const arg_string& rest) {
-            for(auto& f : failures_) {
-                if(f.first == rest) { f.second.insert(s); return; }
+        void remember(const state& s, const arg_string& rest, std::size_t choices) {
+            //only branches can reach the same state and suffix twice
+            if(choices == 1 && visited_.empty()) return;
+            for(auto& entry : visited_) {
+                if(entry.first == rest) { entry.second.insert(s); return; }
             }
-            failures_.emplace_back(rest, states{});
-            failures_.back().second.insert(s);
+            visited_.emplace_back(rest, states{});
+            visited_.back().second.insert(s);
         }
 
     private:
         std::size_t steps_ = max_join_steps;
-        std::vector<std::pair<arg_string,states>> failures_;
+        std::vector<std::pair<arg_string,states>> visited_;
     };
 
     //-----------------------------------------------------
@@ -5926,9 +5968,9 @@ private:
     /** @brief match argument as a concatenation of consecutive, positional
      *         parameters in the order in which they were defined */
     template<bool flagFirst>
-    void match_sequence(const state& s, const candidates& reachable,
+    bool match_sequence(const state& s, const candidates& reachable,
                         const arg_string& arg, const node_list&, tier t,
-                        states& next)
+                        match_results& next)
     {
         const auto starts = prefix_matches(reachable, arg,
             [&](const candidate& c) {
@@ -5942,9 +5984,10 @@ private:
             const auto after = after_match(s, m.cand, arg.substr(0,m.length));
             search history;
             if(continue_sequence(after, m.cand.node, arg.substr(m.length),
-                                 history, next)) return;
+                                 history, next.primary)) return true;
             forget_events(firstEvent);
         }
+        return false;
     }
 
     //-----------------------------------------------------
@@ -5963,7 +6006,8 @@ private:
                        nodes_[c.node].parent == nodes_[first].parent;
             });
 
-        if(more.empty() || history.failed(s, rest)) return false;
+        if(more.empty() || history.visited(s, rest)) return false;
+        history.remember(s, rest, more.size());
 
         for(const auto& m : more) {
             if(!history.next_step()) return false;
@@ -5973,17 +6017,38 @@ private:
                 first, rest.substr(m.length), history, next)) return true;
             forget_events(firstEvent);
         }
-        history.add_failure(s, rest);
         return false;
     }
 
     //-----------------------------------------------------
+    /** @brief splits of one argument from one starting state */
+    struct join_results {
+        explicit join_results(states& out, states* other = nullptr) noexcept :
+            primary{out}, fallback{other}
+        {}
+
+        states& primary;
+        states* fallback;  //nullptr: only accept the first complete split
+        bool foundComplete = false;
+
+        bool done() const noexcept {
+            return is_full(primary) ||
+                   (foundComplete && (!fallback || is_full(*fallback)));
+        }
+
+        std::size_t size() const noexcept {
+            return primary.size() + (fallback ? fallback->size() : 0);
+        }
+    };
+
     /** @brief match argument as a concatenation of joinable parameters */
     template<bool flags>
-    void match_joined(const state& s, const candidates& reachable,
+    bool match_joined(const state& s, const candidates& reachable,
                       const arg_string& arg, const node_list& argFlags, tier t,
-                      states& next)
+                      match_results& next)
     {
+        auto* fallback = flags && t == clean ? &next.fallback : nullptr;
+        join_results splits{next.primary, fallback};
         for(auto g : nodes_.joinable_groups()) {
             if(std::none_of(reachable.begin(), reachable.end(),
                 [&](const candidate& c) {
@@ -5991,9 +6056,11 @@ private:
                 })) continue;
 
             search history;
-            if(join(s, g, 0, flags, arg, argFlags,
-                    flags ? join_prefix(g) : arg_string{}, t, history, next)) return;
+            join(s, g, 0, flags, arg, argFlags,
+                 flags ? join_prefix(g) : arg_string{}, t, history, splits);
+            if(splits.done()) break;
         }
+        return splits.foundComplete;
     }
 
     //-----------------------------------------------------
@@ -6003,11 +6070,13 @@ private:
      * @param prefix  will be prepended to the remaining argument
      *                so that "-a" and "-b" can be found in "-ab"
      */
-    bool join(const state& s, int g, int root, bool flags,
+    void join(const state& s, int g, int root, bool flags,
               const arg_string& arg, const node_list& argFlags,
               const arg_string& prefix, tier t,
-              search& history, states& next)
+              search& history, join_results& splits)
     {
+        if(history.visited(s, arg)) return;
+
         auto sel = select(argFlags, !flags, t);
         sel.first = g;
         sel.last = nodes_[g].end;
@@ -6019,35 +6088,43 @@ private:
                        (!flags || is_flag(*nodes_[c.node].param));
             });
 
-        if(matches.empty() || history.failed(s, arg)) return false;
+        if(matches.empty()) return;
+        history.remember(s, arg, matches.size());
 
         for(const auto& m : matches) {
-            if(!history.next_step()) return false;
+            if(!history.next_step()) return;
 
             const auto firstEvent = events_.size();
             auto after = after_match(s, m.cand, arg.substr(0, m.length));
             auto rest = arg.substr(m.length);
 
             if(rest.empty()) {
-                //no parameter requirements must be violated
-                if(is_incomplete(after, g)) {
-                    forget_events(firstEvent);
-                    continue;
+                //later arguments can complete a group or rule out a split
+                if(!splits.foundComplete && !is_incomplete(after, g)) {
+                    splits.foundComplete = true;
+                    add_state(splits.primary, std::move(after), firstEvent);
                 }
-                add_state(next, std::move(after), firstEvent);
-                return true;
+                else if(splits.fallback) {
+                    add_state(*splits.fallback, std::move(after), firstEvent);
+                }
+                else {
+                    forget_events(firstEvent);
+                }
             }
-            const bool nocase = nodes_[m.cand.node].param->nocase();
-            if(!prefix.empty() && !(nocase ? str::has_prefix_nocase(rest, prefix)
-                                           : str::has_prefix(rest, prefix))) {
-                rest.insert(0, prefix);
+            else {
+                const bool nocase = nodes_[m.cand.node].param->nocase();
+                if(!prefix.empty() && !(nocase ? str::has_prefix_nocase(rest, prefix)
+                                               : str::has_prefix(rest, prefix))) {
+                    rest.insert(0, prefix);
+                }
+                const auto before = splits.size();
+                join(after, g, root, flags, rest, nodes_.flags_matching(rest),
+                     prefix, t, history, splits);
+                //saved splits still refer to these prefix events
+                if(splits.size() == before) forget_events(firstEvent);
             }
-            if(join(after, g, root, flags, rest, nodes_.flags_matching(rest),
-                    prefix, t, history, next)) return true;
-            forget_events(firstEvent);
+            if(splits.done()) return;
         }
-        history.add_failure(s, arg);
-        return false;
     }
 
     //-----------------------------------------------------
@@ -6205,9 +6282,10 @@ private:
         for(auto g : nodes_.joinable_groups()) {
             search history;
             states found;
-            if(join(state{}, g, g, flags, arg, argFlags,
-                    flags ? join_prefix(g) : arg_string{}, clean, history, found))
-            {
+            join_results splits{found};
+            join(state{}, g, g, flags, arg, argFlags,
+                 flags ? join_prefix(g) : arg_string{}, clean, history, splits);
+            if(!found.empty()) {
                 for(auto i : event_chain(found.front())) {
                     pieces.push_back(arg_piece{events_[i].node, events_[i].arg});
                 }
@@ -6286,6 +6364,7 @@ private:
     detail::cli_nodes nodes_;
     std::vector<event> events_;
     std::vector<state> states_;
+    std::size_t numPreferred_;  //leading states matched together
     arg_index index_;
     arg_index firstIndex_;
     arg_index eaten_;
