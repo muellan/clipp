@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.8...4.0)
 project(clipp
-  VERSION 1.5.2
+  VERSION 1.5.3
   LANGUAGES CXX)
 
 include(GNUInstallDirs)
