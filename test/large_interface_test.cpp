@@ -150,6 +150,73 @@ TEST_CASE("joined flags: many ways to split an argument", "[large][joinable]")
 
 
 //-------------------------------------------------------------------
+TEST_CASE("joined flags: impossible endings do not exhaust the search", "[large][joinable]")
+{
+    using namespace clipp;
+    auto ambiguous = joinable(
+        option("-a").repeat(0, 32), option("-aa").repeat(0, 32),
+        option("-aaa").repeat(0, 32), option("-aaaa").repeat(0, 32));
+    const auto prefix = "-" + std::string(29, 'a');
+
+    SECTION("only a later group can match the last flag") {
+        const auto other = joinable(repeatable(option("-a")), required("-b"));
+        const arg_list args{prefix + "b"};
+        CHECK(parse(args, ambiguous | other));
+        CHECK(parse(args, other | ambiguous));
+        CHECK(parse(args, ambiguous | ambiguous | other));
+
+        ambiguous.push_back(option("-B"));
+        CHECK(parse(args, ambiguous | other));
+    }
+    SECTION("two flags of the same parameter share its repeat limit") {
+        ambiguous.push_back(option("-b", "-c"));
+        const auto other = joinable(repeatable(option("-a")), required("-b"), required("-c"));
+        CHECK(parse({prefix + "bc"}, ambiguous | other));
+    }
+}
+
+
+//-------------------------------------------------------------------
+TEST_CASE("joined flags: backtracking preserves group priority", "[large][joinable]")
+{
+    using namespace clipp;
+    bool first = false, second = false;
+    //"-xa" leaves an odd number of 'a's
+    auto slow = joinable(option("-x").set(first), option("-xa"),
+        option("-aa").repeat(0, 32), option("-aaaa").repeat(0, 32),
+        option("-aaaaaa").repeat(0, 32), option("-aaaaaaaa").repeat(0, 32));
+    const auto fast = joinable(option("-x").set(second), repeatable(option("-a")),
+        repeatable(option("-b").nocase(true)), repeatable(option("-c").nocase(true)));
+    const auto prefix = "-x" + std::string(32, 'a');
+
+    const auto check = [&](const std::string& ending) {
+        first = second = false;
+        CHECK(bool(parse({prefix + ending}, slow | fast)));
+        CHECK(first);
+        CHECK_FALSE(second);
+    };
+
+    SECTION("the ending can be split in several ways") {
+        slow.push_back(option("-bc").nocase(true));
+        slow.push_back(option("-b", "-c").nocase(true));
+        //"b" uses up the shared option, so "BC" must stay together
+        for(const char* ending : {"bBC", "b-BC"}) {
+            CAPTURE(ending);
+            check(ending);
+        }
+    }
+    SECTION("a new group cycle resets the repeat counts") {
+        slow.push_back(repeatable(group{required("-b"), required("-c")}));
+        check("bcbc");
+    }
+    SECTION("a long ending can exceed the limit of the reverse check") {
+        slow.push_back(repeatable(option("-b")));
+        check(std::string(900, 'b'));
+    }
+}
+
+
+//-------------------------------------------------------------------
 TEST_CASE("large interface: same joinable flags in many groups", "[large][joinable]")
 {
     using namespace clipp;

@@ -5240,6 +5240,9 @@ private:
     enum : std::size_t { max_states = 256, max_join_steps = 20000,
                           more_join_steps = 2000 };
 
+    enum : std::size_t { min_steps_before_suffix_check = 128,
+                          max_suffix_checks = 4096 };
+
 
     //---------------------------------------------------------------
     // selection of reachable parameters
@@ -6133,6 +6136,74 @@ private:
     }
 
     //-----------------------------------------------------
+    /** @brief match flags from the end, ignoring order, prior matches
+     *         and conflicts
+     * @return true if a split is found or the search limit is reached */
+    bool may_match_joined_flags(int g, const arg_string& arg,
+                                arg_string::size_type prefixLength) const
+    {
+        std::size_t remaining = max_suffix_checks;  //nodes and flag characters
+        const auto size = std::size_t(nodes_[g].end - g);
+        if(size > remaining) return true;
+
+        struct suffix {
+            arg_string::size_type end;
+            int node;
+            bool backtrack;  //undo this match when revisited
+        };
+        std::vector<suffix> pending{{arg.size(), g, false}};
+
+        const auto add_matching_suffixes = [&](int node, const arg_string& flag,
+                                               arg_string::size_type end) {
+            const bool nocase = nodes_[node].param->nocase();
+            for(auto i = flag.size(); i > 0 && end > 0; ) {
+                const auto a = flag[--i];
+                const auto b = arg[--end];
+                const bool match = nocase ? str::ascii_lower(a) == str::ascii_lower(b)
+                                          : a == b;
+                if(!match) break;
+
+                //after the first flag, join can restore an omitted prefix
+                if(i == 0 || (i == prefixLength && end > 0)) {
+                    pending.push_back({end, node, false});
+                }
+            }
+        };
+
+        std::vector<int> used(size, 0);
+        while(!pending.empty()) {
+            const auto s = pending.back();
+            if(s.end == 0) return true;
+
+            //all flags of a parameter share its repeat count
+            auto& count = used[std::size_t(s.node - g)];
+            if(s.backtrack) {
+                --count;
+                pending.pop_back();
+                continue;
+            }
+            ++count;
+            pending.back().backtrack = true;
+
+            if(size > remaining) return true;
+            remaining -= size;
+            for(int i = g+1; i < nodes_[g].end; ++i) {
+                const auto& n = nodes_[i];
+                if(!n.param) continue;
+                //a new group cycle can reset the count
+                if(!n.inRepeatGroup && used[std::size_t(i-g)] >= n.maxRepeat) continue;
+
+                for(const auto& flag : n.param->flags()) {
+                    if(flag.size() > remaining) return true;
+                    remaining -= flag.size();
+                    add_matching_suffixes(i, flag, s.end);
+                }
+            }
+        }
+        return false;
+    }
+
+    //-----------------------------------------------------
     /**
      * @param root    restricts reachable parameters
      * @param argFlags  parameters with flags that match beginning of argument
@@ -6145,6 +6216,11 @@ private:
               search& history, join_results& splits)
     {
         std::vector<search_step> steps;
+        const auto initialSteps = history.steps_left();
+        const auto initialResults = splits.size();
+        const auto initialEvents = events_.size();
+        //only clean flag searches collect alternative splits
+        bool checkSuffix = splits.fallback && nodes_.joinable_groups().size() > 1;
 
         const auto enter = [&](state s, const arg_suffix& suffix,
                                const arg_string& rest, const node_list& restFlags)
@@ -6177,6 +6253,16 @@ private:
                 if(splits.done()) {
                     steps.pop_back();
                     continue;
+                }
+                //other groups share the remaining search steps
+                if(checkSuffix && step.next < step.matches.size() &&
+                   initialSteps - history.steps_left() >= min_steps_before_suffix_check) {
+                    checkSuffix = false;
+                    if(splits.size() == initialResults &&
+                       !may_match_joined_flags(g, arg, prefix.size())) {
+                        forget_events(initialEvents);
+                        return;
+                    }
                 }
             }
             if(step.next >= step.matches.size() || !history.next_step()) {
