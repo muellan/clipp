@@ -173,6 +173,65 @@ TEST_CASE("joined flags: impossible endings do not exhaust the search", "[large]
         const auto other = joinable(repeatable(option("-a")), required("-b"), required("-c"));
         CHECK(parse({prefix + "bc"}, ambiguous | other));
     }
+    SECTION("mutually exclusive flags cannot cover the same argument") {
+        bool first = false;
+        ambiguous.push_back(repeatable(option("-bc").set(first)) |
+                            repeatable(option("-cb")));
+        const auto other = joinable(repeatable(option("-a")), required("-b").repeat(2),
+                                    required("-c").repeat(2));
+        const arg_list args{prefix + "bccb"};
+        CHECK(bool(parse(args, ambiguous | other)));
+        CHECK(bool(parse(args, other | ambiguous)));
+        CHECK_FALSE(first);
+        CHECK(bool(parse({prefix + "bcbc"}, ambiguous | other)));
+        CHECK(first);
+    }
+    SECTION("unrelated options do not hide a conflict in a large group") {
+        for(int i = 0; i < 40; ++i) {
+            ambiguous.push_back(option("--in" + to_string(i)) |
+                                option("--out" + to_string(i)));
+        }
+        ambiguous.push_back(option("-b") | option("-c"));
+        bool second = false;
+        const auto other = joinable(repeatable(option("-a")), required("-b").set(second),
+                                    required("-c"));
+        CHECK(bool(parse({prefix + "bc"}, ambiguous | other)));
+        CHECK(second);
+    }
+    SECTION("a long unambiguous ending can hide an impossible split") {
+        ambiguous.push_back(option("-b", "-c"));
+        ambiguous.push_back(option("-bb", "-cc"));
+        ambiguous.push_back(option("-bc"));
+        ambiguous.push_back(repeatable(option("-d")));
+        const auto other = joinable(repeatable(option("-a")), required("-b").repeat(2),
+            required("-c").repeat(2), repeatable(option("-d")));
+        const arg_list args{prefix + "bbcc" + std::string(200, 'd')};
+        CHECK(bool(parse(args, ambiguous | other)));
+    }
+    SECTION("the last flag exceeds the repeat limit shared by two aliases") {
+        ambiguous.push_back(option("-b", "-c").repeat(0, 500));
+        const auto other = joinable(repeatable(option("-a")), repeatable(option("-b")),
+                                    required("-c"));
+        CHECK(bool(parse({prefix + std::string(500, 'b') + "c"}, ambiguous | other)));
+    }
+    SECTION("a shared flag cannot match when both parameters are exhausted") {
+        int hit = 0;
+        ambiguous.push_back(option("-b", "-x").repeat(0, 2).set(hit, 1));
+        ambiguous.push_back(option("-c", "-x").repeat(0, 2).set(hit, 1));
+        ambiguous.push_back(repeatable(option("-d")));
+        ambiguous.push_back(repeatable(option("-dd")));
+        const auto other = joinable(repeatable(option("-a")), repeatable(option("-b")),
+            repeatable(option("-c")), option("-x").set(hit, 2), repeatable(option("-d")));
+        const auto cli = ambiguous | other;
+        const auto tail = std::string(24, 'd');
+
+        //"bbcc" exhausts both parameters, "bbc" leaves room for "-x"
+        CHECK(bool(parse({prefix + "bbccx" + tail}, cli)));
+        CHECK(hit == 2);
+        hit = 0;
+        CHECK(bool(parse({prefix + "bbcx" + tail}, cli)));
+        CHECK(hit == 1);
+    }
 }
 
 
@@ -188,30 +247,59 @@ TEST_CASE("joined flags: backtracking preserves group priority", "[large][joinab
     const auto fast = joinable(option("-x").set(second), repeatable(option("-a")),
         repeatable(option("-b").nocase(true)), repeatable(option("-c").nocase(true)));
     const auto prefix = "-x" + std::string(32, 'a');
+    const auto longPrefix = "-x" + std::string(60, 'a');
 
-    const auto check = [&](const std::string& ending) {
+    const auto check = [&](const std::string& arg) {
         first = second = false;
-        CHECK(bool(parse({prefix + ending}, slow | fast)));
+        CHECK(bool(parse({arg}, slow | fast)));
         CHECK(first);
         CHECK_FALSE(second);
     };
 
+    SECTION("an impossible first split leaves a valid alternative") {
+        check(longPrefix);
+    }
+    SECTION("unrelated joinable flags do not affect backtracking") {
+        const auto unrelated = joinable(option("-y"), option("-z"));
+        for(const auto& cli : {slow, slow | unrelated, unrelated | slow}) {
+            first = false;
+            CHECK(bool(parse({longPrefix}, cli)));
+            CHECK(first);
+        }
+    }
+    SECTION("joined flags take precedence over a positional value after backtracking") {
+        std::string file;
+        const auto input = value("file", file);
+        CHECK(bool(parse({longPrefix}, slow | input)));
+        CHECK(first);
+        CHECK(file.empty());
+
+        const auto cli = slow | group{input, required("-r")};
+        const auto res = parse({longPrefix, "-r"}, cli);
+        CHECK_FALSE(res);
+        CHECK(res.any_conflict());
+    }
+    SECTION("a large group can match a case-insensitive alias after backtracking") {
+        for(int i = 0; i < 40; ++i) slow.push_back(option("--opt" + to_string(i)));
+        slow.push_back(option("--both", "-bc").nocase(true));
+        check(longPrefix + "BC");
+    }
     SECTION("the ending can be split in several ways") {
         slow.push_back(option("-bc").nocase(true));
         slow.push_back(option("-b", "-c").nocase(true));
         //"b" uses up the shared option, so "BC" must stay together
         for(const char* ending : {"bBC", "b-BC"}) {
             CAPTURE(ending);
-            check(ending);
+            check(prefix + ending);
         }
     }
     SECTION("a new group cycle resets the repeat counts") {
         slow.push_back(repeatable(group{required("-b"), required("-c")}));
-        check("bcbc");
+        check(prefix + "bcbc");
     }
     SECTION("a long ending can exceed the limit of the reverse check") {
         slow.push_back(repeatable(option("-b")));
-        check(std::string(900, 'b'));
+        check(prefix + std::string(900, 'b'));
     }
 }
 

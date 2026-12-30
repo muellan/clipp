@@ -6136,11 +6136,268 @@ private:
     }
 
     //-----------------------------------------------------
+    static bool same_flag_char(char a, char b, bool nocase) noexcept {
+        return nocase ? str::ascii_lower(a) == str::ascii_lower(b) : a == b;
+    }
+
+    template<class Match>
+    void match_flag_end(int node, const arg_string& flag, const arg_string& arg,
+                        arg_string::size_type end, arg_string::size_type prefixLength,
+                        Match match) const
+    {
+        const bool nocase = nodes_[node].param->nocase();
+        for(auto i = flag.size(); i > 0 && end > 0; ) {
+            if(!same_flag_char(flag[--i], arg[--end], nocase)) break;
+
+            //after the first flag, join can restore an omitted prefix
+            if(i == 0 || (i == prefixLength && end > 0)) {
+                match(end);
+            }
+        }
+    }
+
+    //-----------------------------------------------------
+    //bit zero records unconstrained reachability of a suffix
+    using choice_mask = std::uint_least32_t;
+
+    static choice_mask choice_bit(int index) noexcept {
+        return choice_mask(1) << index;
+    }
+
+    /** @brief small groups use node offsets directly, large ones use a
+     *         compact list of nodes relevant to this argument */
+    struct split_table {
+        static constexpr int bits = std::numeric_limits<choice_mask>::digits;
+        const int group;
+        const bool compact;
+        int size;
+        int ids[bits];
+        std::vector<choice_mask> possible;
+
+        split_table(int g, int end) :
+            group{g}, compact{end-g > bits}, size{compact ? 1 : end-g}
+        {
+            if(compact) ids[0] = g;
+        }
+
+        int node(int i) const noexcept { return compact ? ids[i] : group+i; }
+
+        int index(int id) const {
+            if(!compact) return id-group;
+            return int(std::find(ids, ids+size, id) - ids);
+        }
+    };
+
+    /** @brief a joined flag may omit its common prefix, but the rest
+     *         of the flag must occur in the argument */
+    static bool flag_may_occur(const parameter& param, const arg_string& arg,
+                               arg_string::size_type prefixLength, std::size_t& remaining)
+    {
+        const bool nocase = param.nocase();
+        for(const auto& flag : param.flags()) {
+            if(!remaining) return true;
+            --remaining;
+            if(flag.size() <= prefixLength) return true;
+            const auto length = flag.size() - prefixLength;
+            if(length > arg.size()) continue;
+            for(std::size_t i = 0; i <= arg.size()-length; ++i) {
+                std::size_t j = 0;
+                for(; j < length; ++j) {
+                    if(!remaining) return true;
+                    --remaining;
+                    if(!same_flag_char(flag[prefixLength+j], arg[i+j], nocase)) break;
+                }
+                if(j == length) return true;
+            }
+        }
+        return false;
+    }
+
+    /** @brief retain matching parameters and their ancestors in large groups */
+    bool collect_split_nodes(split_table& table, const arg_string& arg,
+                             arg_string::size_type prefixLength, std::size_t remaining) const
+    {
+        const auto g = table.group;
+        for(int i = g+1; i < nodes_[g].end; ++i) {
+            if(!remaining) return false;
+            --remaining;
+            const auto param = nodes_[i].param;
+            if(!param || !flag_may_occur(*param, arg, prefixLength, remaining)) continue;
+
+            const auto first = table.size;
+            for(int id = i; table.index(id) == table.size; id = nodes_[id].parent) {
+                if(table.size == split_table::bits) return false;
+                table.ids[table.size++] = id;
+            }
+            //keep the new path in the same order as the original tree
+            std::reverse(table.ids+first, table.ids+table.size);
+        }
+        return true;
+    }
+
+    struct split_rule {
+        choice_mask allowed = ~choice_mask(0);
+        choice_mask choices = 0;
+        std::size_t longest = 0;
+    };
+    using split_rules = split_rule[split_table::bits];
+
+    /** @brief build the masks if the estimated work per suffix fits the limit */
+    bool prepare_split_rules(const split_table& table, split_rules& rules,
+                             std::size_t remaining) const
+    {
+        int parent[split_table::bits];
+        if(std::size_t(table.size) > remaining) return false;
+        remaining -= std::size_t(table.size);
+        for(int i = 1; i < table.size; ++i) {
+            const auto& n = nodes_[table.node(i)];
+            parent[i] = table.index(n.parent);
+            const auto& p = nodes_[n.parent];
+            if(p.exclusive && !p.repeatable && !p.inRepeatGroup)
+                rules[parent[i]].choices |= choice_bit(i);
+            if(!n.param) continue;
+            for(const auto& f : n.param->flags()) {
+                if(f.size() >= remaining) return false;
+                remaining -= f.size()+1;
+            }
+        }
+
+        for(int i = 1; i < table.size; ++i) {
+            const auto& n = nodes_[table.node(i)];
+            if(!n.param) continue;
+            auto& compatible = rules[i].allowed;
+            //a bit tests either the selected alternative or whether the
+            //suffix can omit a parameter whose repeat limit was reached
+            if(!rules[parent[i]].choices && !n.inRepeatGroup && !n.param->repeat_unlimited())
+                compatible &= ~choice_bit(i);
+            for(int c = i; c != 0; c = parent[c]) {
+                const auto siblings = rules[parent[c]].choices;
+                compatible &= ~(siblings & ~choice_bit(c));
+            }
+        }
+        return true;
+    }
+
+    /** @brief check whether each observed set of parameters can cover the
+     *         bytes that only its members can match (Hall-type bound) */
+    bool has_flag_capacity(const split_table& table, const split_rules& rules,
+                           std::vector<choice_mask>& suppliers, std::size_t subsetChecks) const
+    {
+        std::sort(suppliers.begin(), suppliers.end());
+        for(auto first = suppliers.begin(); first != suppliers.end(); ) {
+            const auto mask = *first;
+            const auto last = std::upper_bound(first, suppliers.end(), mask);
+            const auto demand = std::size_t(last-first);
+            //every proper subset has a smaller mask and precedes this run
+            const auto earlier = std::size_t(first-suppliers.begin());
+            const auto maxDemand = earlier + demand;
+            std::size_t capacity = 0;
+            for(int i = 1; i < table.size && capacity < maxDemand; ++i) {
+                if(!(mask & choice_bit(i))) continue;
+                const auto& n = nodes_[table.node(i)];
+                const auto uses = n.inRepeatGroup ? maxDemand :
+                    (std::min)(maxDemand, std::size_t(n.maxRepeat));
+                capacity += rules[i].longest * uses;
+            }
+            if(capacity < demand) return false;
+            if(capacity < maxDemand && earlier <= subsetChecks) {
+                subsetChecks -= earlier;
+                const auto subsetDemand = std::count_if(suppliers.begin(), first,
+                    [mask](choice_mask m) { return (m & mask) == m; });
+                if(capacity < demand + std::size_t(subsetDemand)) return false;
+            }
+            first = last;
+        }
+        return true;
+    }
+
+    /** @brief rule out impossible flag splits by checking suffixes from the end
+     *  @return true if a split is still possible or the check exceeds its limits */
+    bool check_flag_splits(split_table& table, const arg_string& arg,
+                           arg_string::size_type prefixLength) const
+    {
+        constexpr std::size_t maxWork = 256 * 1024;
+        constexpr std::size_t maxLength = 4096;
+        if(arg.empty() || arg.size() > maxLength) return true;
+        if(table.compact && !collect_split_nodes(table, arg, prefixLength, maxWork))
+            return true;
+
+        split_rules rules;
+        if(!prepare_split_rules(table, rules, maxWork / arg.size())) return true;
+
+        auto& possible = table.possible;
+        std::vector<choice_mask> suppliers(arg.size());
+        possible.resize(arg.size()+1);
+        possible.back() = ~choice_mask(0);
+        auto forcedEnd = arg.size();
+        for(auto end = arg.size(); end > 0; --end) {
+            if(!possible[end]) continue;
+            auto begin = end;
+            bool uniqueStart = true;
+            for(int i = 1; i < table.size; ++i) {
+                const auto id = table.node(i);
+                const auto param = nodes_[id].param;
+                if(!param) continue;
+
+                const auto record_match = [&](std::size_t pos) {
+                    //different splits of this suffix can satisfy different bits
+                    possible[pos] |= possible[end] & rules[i].allowed;
+                    if(begin != end && begin != pos) uniqueStart = false;
+                    begin = pos;
+                    auto& longest = rules[i].longest;
+                    longest = (std::max)(longest, end-pos);
+                    for(auto j = pos; j < end; ++j) suppliers[j] |= choice_bit(i);
+                };
+                for(const auto& flag : param->flags()) {
+                    match_flag_end(id, flag, arg, end, prefixLength, record_match);
+                }
+            }
+            if(end == forcedEnd && uniqueStart) forcedEnd = begin;
+        }
+        if(!possible.front()) return false;
+        for(const auto& rule : rules) {
+            if(rule.choices && !(rule.choices & possible.front())) return false;
+        }
+
+        if(!has_flag_capacity(table, rules, suppliers, maxWork)) return false;
+
+        //a suffix with unique boundaries leaves a prefix every split must cover
+        return forcedEnd == 0 || forcedEnd == arg.size() ||
+               may_match_joined_flags(table.group, arg, prefixLength, forcedEnd);
+    }
+
+    /** @brief can this suffix respect the choices already made? */
+    bool may_finish_split(const split_table& table, const state& s, std::size_t pos) const
+    {
+        const auto possible = table.possible[pos];
+        if(!possible) return false;
+        const auto blocked = [&](int id) {
+            const auto i = table.index(id);
+            return i < table.size && !(possible & choice_bit(i));
+        };
+        for(const auto& a : s.nodes) {
+            if(!a.hit || !nodes_.is_inside(a.node, table.group)) continue;
+            const auto& n = nodes_[a.node];
+            if(n.inRepeatGroup) continue;
+            if(n.param) {
+                if(!nodes_[n.parent].exclusive && is_exhausted(a, a.node) &&
+                   blocked(a.node)) return false;
+            }
+            else if(n.exclusive && !n.repeatable && a.pos >= 0) {
+                const auto selected = n.children[std::size_t(a.pos)];
+                if(blocked(selected)) return false;
+            }
+        }
+        return true;
+    }
+
+    //-----------------------------------------------------
     /** @brief match flags from the end, ignoring order, prior matches
      *         and conflicts
      * @return true if a split is found or the search limit is reached */
     bool may_match_joined_flags(int g, const arg_string& arg,
-                                arg_string::size_type prefixLength) const
+                                arg_string::size_type prefixLength,
+                                arg_string::size_type end) const
     {
         std::size_t remaining = max_suffix_checks;  //nodes and flag characters
         const auto size = std::size_t(nodes_[g].end - g);
@@ -6151,24 +6408,7 @@ private:
             int node;
             bool backtrack;  //undo this match when revisited
         };
-        std::vector<suffix> pending{{arg.size(), g, false}};
-
-        const auto add_matching_suffixes = [&](int node, const arg_string& flag,
-                                               arg_string::size_type end) {
-            const bool nocase = nodes_[node].param->nocase();
-            for(auto i = flag.size(); i > 0 && end > 0; ) {
-                const auto a = flag[--i];
-                const auto b = arg[--end];
-                const bool match = nocase ? str::ascii_lower(a) == str::ascii_lower(b)
-                                          : a == b;
-                if(!match) break;
-
-                //after the first flag, join can restore an omitted prefix
-                if(i == 0 || (i == prefixLength && end > 0)) {
-                    pending.push_back({end, node, false});
-                }
-            }
-        };
+        std::vector<suffix> pending{{end, g, false}};
 
         std::vector<int> used(size, 0);
         while(!pending.empty()) {
@@ -6196,7 +6436,8 @@ private:
                 for(const auto& flag : n.param->flags()) {
                     if(flag.size() > remaining) return true;
                     remaining -= flag.size();
-                    add_matching_suffixes(i, flag, s.end);
+                    match_flag_end(i, flag, arg, s.end, prefixLength,
+                        [&](std::size_t pos) { pending.push_back({pos, i, false}); });
                 }
             }
         }
@@ -6216,11 +6457,12 @@ private:
               search& history, join_results& splits)
     {
         std::vector<search_step> steps;
+        split_table table{g, nodes_[g].end};
         const auto initialSteps = history.steps_left();
         const auto initialResults = splits.size();
         const auto initialEvents = events_.size();
         //only clean flag searches collect alternative splits
-        bool checkSuffix = splits.fallback && nodes_.joinable_groups().size() > 1;
+        bool checkSuffix = splits.fallback != nullptr;
 
         const auto enter = [&](state s, const arg_suffix& suffix,
                                const arg_string& rest, const node_list& restFlags)
@@ -6254,16 +6496,25 @@ private:
                     steps.pop_back();
                     continue;
                 }
-                //other groups share the remaining search steps
+                //save steps for alternative splits and other groups
                 if(checkSuffix && step.next < step.matches.size() &&
                    initialSteps - history.steps_left() >= min_steps_before_suffix_check) {
                     checkSuffix = false;
                     if(splits.size() == initialResults &&
-                       !may_match_joined_flags(g, arg, prefix.size())) {
+                       (!may_match_joined_flags(g, arg, prefix.size(), arg.size()) ||
+                        !check_flag_splits(table, arg, prefix.size()))) {
                         forget_events(initialEvents);
                         return;
                     }
                 }
+            }
+            //start pruning branches when a single split could use all
+            //remaining steps (at most one step per byte of the argument)
+            if(!table.possible.empty() && history.steps_left() <= arg.size() &&
+               step.next < step.matches.size() && splits.size() == initialResults &&
+               !may_finish_split(table, step.from, step.rest.begin)) {
+                steps.pop_back();
+                continue;
             }
             if(step.next >= step.matches.size() || !history.next_step()) {
                 steps.pop_back();
