@@ -332,3 +332,44 @@ TEST_CASE("usage lines of various interfaces", "[usage]")
     test(fmt, ( value(""), option("-x"), option("-y") ),
          "   <?>%[-x]%[-y]");
 }
+
+
+//-------------------------------------------------------------------
+TEST_CASE("usage lines of merged flags", "[usage][joinable][alternatives]")
+{
+    const auto usage = [](const group& cli) {
+        return usage_lines(cli, doc_formatting{}.first_column(0)
+                   .merge_alternative_flags_with_common_prefix(true)).str();
+    };
+
+    SECTION("repeatable groups") {
+        CHECK(usage(joinable(option("-a"), option("-b"))) == "[-ab]");
+        CHECK(usage(repeatable(joinable(option("-a"), option("-b")))) == "[-ab]...");
+        CHECK(usage(repeatable(joinable(required("-a"), required("-b")))) == "(-ab)...");
+        CHECK(usage(repeatable(option("--ab") | option("--cd"))) == "[--(ab|cd)]...");
+        CHECK(usage(repeatable(required("--ab") | required("--cd"))) == "(--(ab|cd))...");
+    }
+
+    SECTION("repeatable flags are not merged") {
+        CHECK(usage(joinable(repeatable(option("-v")))) == "[-v]...");
+        CHECK(usage(( value("f"), joinable(repeatable(option("-v")), option("-b")) ))
+              == "<f> ([-v]... [-b])");
+        CHECK(usage(joinable(option("-v").repeat(1,3), option("-b"))) == "[-v]{1,3} [-b]");
+        CHECK(usage(repeatable(option("--ab")) | option("--cd")) == "[--ab...|--cd]");
+    }
+
+    SECTION("flags without the common prefix are not merged") {
+        CHECK(usage(option("--all") | option("--any") | option("x", "-y")) == "[--all|--any|x]");
+        CHECK(usage(option("--align") | option("noalign", "--noalign")) == "[--align|noalign]");
+        CHECK(usage(joinable(option("--xa"), option("--xb"), option("c", "-c")))
+              == "[--xa] [--xb] [c]");
+        CHECK(usage(joinable(option("-a"), option("bc", "-b"))) == "[-a] [bc]");
+    }
+
+    SECTION("labels in documentation don't show repeats of the group") {
+        const auto cli = group{
+            repeatable(joinable(option("-a"), option("-b"))) % "text" };
+        CHECK(documentation(cli, doc_formatting{}.first_column(0).doc_column(5)).str()
+              == "-ab  text");
+    }
+}

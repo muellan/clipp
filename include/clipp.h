@@ -8278,26 +8278,46 @@ private:
         if(!fmt_.merge_alternative_flags_with_common_prefix() &&
            !fmt_.merge_joinable_with_common_prefix()) return "";
 
-        const bool flagsonly = std::all_of(g.begin(), g.end(),
+        //merged labels can't show which of the flags is repeatable
+        const bool mergeable = std::all_of(g.begin(), g.end(),
             [](const pattern& p){
-                return p.is_param() && !p.as_param().flags().empty();
+                return p.is_param() && !p.as_param().flags().empty() &&
+                       !p.repeatable();
             });
 
-        if(!flagsonly) return "";
+        if(!mergeable) return "";
 
-        const bool showOpt = g.all_optional() &&
+        const bool surround =
             !(ommitOutermostSurrounders_ && cur.outermost == &g);
 
         auto pfx = g.common_flag_prefix();
         if(pfx.empty()) return "";
 
+        //flags of parameters without a common prefix are not part of 'pfx'
+        if(!std::all_of(g.begin(), g.end(), [&](const pattern& p) {
+                return str::has_prefix(p.as_param().flags().front(), pfx);
+            })) return "";
+
+        string before;
+        string after;
+        if(surround && g.all_optional()) {
+            before = fmt_.optional_prefix();
+            after  = fmt_.optional_postfix();
+        }
+        else if(surround && g.repeatable()) {
+            before = fmt_.group_prefix();
+            after  = fmt_.group_postfix();
+        }
+        if(surround && g.repeatable()) {
+            before = fmt_.repeat_prefix() + before;
+            after += fmt_.repeat_postfix();
+        }
+
         const auto n = pfx.size();
         if(g.exclusive() &&
            fmt_.merge_alternative_flags_with_common_prefix())
         {
-            string lbl;
-            if(showOpt) lbl += fmt_.optional_prefix();
-            lbl += pfx + fmt_.alternatives_prefix();
+            string lbl = before + pfx + fmt_.alternatives_prefix();
             bool first = true;
             for(const auto& p : g) {
                 if(is_visible(p, g)) {
@@ -8308,9 +8328,7 @@ private:
                     lbl += p.as_param().flags().front().substr(n);
                 }
             }
-            lbl += fmt_.alternatives_postfix();
-            if(showOpt) lbl += fmt_.optional_postfix();
-            return lbl;
+            return lbl + fmt_.alternatives_postfix() + after;
         }
         //no alternatives, but joinable flags
         else if(g.joinable() &&
@@ -8323,15 +8341,12 @@ private:
                 });
 
             if(allSingleChar) {
-                string lbl;
-                if(showOpt) lbl += fmt_.optional_prefix();
-                lbl += pfx;
+                string lbl = before + pfx;
                 for(const auto& p : g) {
                     if(is_visible(p, g))
                         lbl += p.as_param().flags().front().substr(n);
                 }
-                if(showOpt) lbl += fmt_.optional_postfix();
-                return lbl;
+                return lbl + after;
             }
         }
 
