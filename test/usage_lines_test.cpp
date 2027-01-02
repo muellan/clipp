@@ -366,6 +366,22 @@ TEST_CASE("usage lines of merged flags", "[usage][joinable][alternatives]")
         CHECK(usage(joinable(option("-a"), option("bc", "-b"))) == "[-a] [bc]");
     }
 
+    SECTION("groups that end with merged flags are closed") {
+        const auto ab = joinable(option("-a"), option("-b"));
+
+        CHECK(usage(( value("f"), (required("x") | ab) )) == "<f> (x | [-ab])");
+        CHECK(usage(( value("f"), (ab | required("x")) )) == "<f> ([-ab] | x)");
+        CHECK(usage(( value("f"), (required("x") | ab), value("g") ))
+              == "<f> (x | [-ab]) <g>");
+        CHECK(usage(repeatable(option("-n") & value("n"), ab)) == "([-n <n>] [-ab])...");
+        CHECK(usage(( value("f"), (required("x") | (required("y"), (required("z") | ab))) ))
+              == "<f> x\n<f> y (z | [-ab])");
+        CHECK(usage(( value("f"), (option("-x") & (required("y") | ab)) ))
+              == "<f> [-x (y | [-ab])]");
+        CHECK(usage(( value("f"), (option("-x") & (required("--ab") | required("--cd"))) ))
+              == "<f> [-x --(ab|cd)]");
+    }
+
     SECTION("labels in documentation don't show repeats of the group") {
         const auto cli = group{
             repeatable(joinable(option("-a"), option("-b"))) % "text" };

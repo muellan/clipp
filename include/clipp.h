@@ -1,7 +1,7 @@
 /*****************************************************************************
  *  ___  _    _   ___ ___
  * |  _|| |  | | | _ \ _ \   CLIPP - command line interfaces for modern C++
- * | |_ | |_ | | |  _/  _/   version 1.5.3
+ * | |_ | |_ | | |  _/  _/   version 1.5.4
  * |___||___||_| |_| |_|     https://github.com/muellan/clipp
  *
  * Licensed under the MIT License <http://opensource.org/licenses/MIT>.
@@ -8039,8 +8039,7 @@ private:
                 cur.anyLabels.top() = true;
             }
             if(cur.pos->is_group()) {
-                start_group(buf, cur.pos->as_group(), cur);
-                if(!cur.pos) {
+                if(!start_group(buf, cur.pos->as_group(), cur)) {
                     os << buf.str();
                     return;
                 }
@@ -8061,8 +8060,11 @@ private:
      * @brief handles pattern group surrounders and separators
      *        and alternative splitting
      *
+     * @return false, if everything up to the end of the command line
+     *         interface has already been written (split alternatives)
+     *
      *******************************************************************/
-    void start_group(std::ostringstream& os,
+    bool start_group(std::ostringstream& os,
                      const group& group, context& cur) const
     {
         //does cur.pos already point to a member or to group itself?
@@ -8077,7 +8079,10 @@ private:
             if(alreadyInside) {
                 cur.pos.next_after_siblings();
             } else {
+                //'cur.level' must not be changed here: if this was the last
+                //element, the surrounding groups still have to be closed
                 cur.pos.next_sibling();
+                return true;
             }
         }
         else {
@@ -8122,7 +8127,7 @@ private:
                     cur.pos.next_sibling(); //do not descend into members
                 }
                 cur.pos.invalidate(); //signal end-of-path
-                return;
+                return false;
             }
             else {
                 //pre & postfixes, separators
@@ -8136,6 +8141,7 @@ private:
             }
         }
         cur.level = cur.pos.level();
+        return true;
     }
 
 
